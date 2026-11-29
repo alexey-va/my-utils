@@ -1,6 +1,6 @@
 import { apiClient } from "../../api/client";
 import { apiEndpoints } from "../../api/endpoints";
-import type { BusinessAllocation, BusinessBank, BusinessDocument, BusinessInvoiceView, BusinessWorkspace, CreateBusinessInvoice } from "./types";
+import type { BusinessAllocation, BusinessBank, BusinessCounterparty, BusinessDocument, BusinessInvoiceView, BusinessWorkspace, CreateBusinessInvoice } from "./types";
 
 export function fetchBusinessWorkspace(period: string, counterpartyId?: string, signal?: AbortSignal): Promise<BusinessWorkspace> {
   const query = new URLSearchParams({ period });
@@ -36,12 +36,21 @@ export function syncBusinessBank(from: string, to: string): Promise<BusinessBank
   return apiClient.post(apiEndpoints.admin.businessBankSync, { from, to });
 }
 
-export async function downloadBusinessDocument(document: BusinessDocument): Promise<void> {
-  const blob = await apiClient.get<Blob>(apiEndpoints.admin.businessFile(document.id), { responseType: "blob", cache: "no-store" });
+export function downloadBusinessDocument(document: BusinessDocument): Promise<void> {
+  return downloadFile(apiEndpoints.admin.businessFile(document.id), document.filename);
+}
+
+export function downloadBusinessReconciliation(payer: Pick<BusinessCounterparty, "id" | "name">, from: string, to: string): Promise<void> {
+  const query = new URLSearchParams({ counterpartyId: payer.id, from, to });
+  return downloadFile(`${apiEndpoints.admin.businessReconciliation}?${query}`, `Акт сверки — ${payer.name} — ${from}_${to}.pdf`);
+}
+
+async function downloadFile(path: string, filename: string): Promise<void> {
+  const blob = await apiClient.get<Blob>(path, { responseType: "blob", cache: "no-store" });
   const url = URL.createObjectURL(blob);
   const link = window.document.createElement("a");
   link.href = url;
-  link.download = document.filename;
+  link.download = filename;
   window.document.body.append(link);
   link.click();
   link.remove();

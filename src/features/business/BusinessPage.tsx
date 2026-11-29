@@ -2,15 +2,18 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Alert, Button, ConfigProvider, Input, Pagination, Select, Skeleton, Switch, message } from "antd";
 import ruRU from "antd/es/locale/ru_RU";
-import { ArrowLeftOutlined, BankOutlined, FileTextOutlined, InfoCircleOutlined, PlusOutlined, ReloadOutlined, SearchOutlined, TeamOutlined } from "@ant-design/icons";
+import { ArrowLeftOutlined, BankOutlined, FilePdfOutlined, FileTextOutlined, InfoCircleOutlined, PlusOutlined, ReloadOutlined, RightOutlined, SearchOutlined, TeamOutlined } from "@ant-design/icons";
 import PageLayout from "../../shared/components/PageLayout";
 import AppPanel from "../../shared/components/AppPanel";
 import { fetchBusinessWorkspace } from "./api";
-import { BusinessOverview, CounterpartyLedger } from "./BusinessOverview";
+import { BusinessOverview, CounterpartyLedger, GroupContracts } from "./BusinessOverview";
+import { CounterpartyActivity } from "./CounterpartyActivity";
 import { InvoiceLedger, PaymentLedger } from "./BusinessLedgers";
 import { InvoiceDetailDrawer, PaymentDetailDrawer } from "./BusinessDetails";
 import InvoiceEditor from "./InvoiceEditor";
 import BankDrawer from "./BankDrawer";
+import ReconciliationDrawer from "./ReconciliationDrawer";
+import { payerRows, type TenantGroupRow } from "./payerRows";
 import { amountRequiringAllocation, formatMoney, formatPeriod, hasPeriodCoverage, invoiceStatusLabels } from "./format";
 import type { BusinessInvoiceView, BusinessPaymentView, BusinessWorkspace, InvoiceStatus } from "./types";
 import "./business.css";
@@ -36,11 +39,18 @@ export default function BusinessPage() {
   const [loading, setLoading] = useState(true);
   const [createOpen, setCreateOpen] = useState(false);
   const [bankOpen, setBankOpen] = useState(false);
+  const [reconciliationOpen, setReconciliationOpen] = useState(false);
   const [detailInvoice, setDetailInvoice] = useState<BusinessInvoiceView | null>(null);
   const [detailPayment, setDetailPayment] = useState<BusinessPaymentView | null>(null);
   const [messageApi, context] = message.useMessage();
   const workspace = result?.scope === scope ? result.data : null;
+  const allPayers = useMemo(() => workspace ? payerRows(workspace) : [], [workspace]);
   const payer = workspace?.counterparties.find(item => item.id === counterpartyId);
+  const group = allPayers.find((item): item is TenantGroupRow => "members" in item && item.id === counterpartyId);
+  const parentGroup = workspace?.tenantGroups?.find(item => item.counterpartyIds.includes(counterpartyId));
+  const selectedPayer = group ?? payer;
+  const sharedEmail = (group ?? parentGroup)?.email;
+  const contacts = payer?.contacts.filter(contact => contact.email !== sharedEmail || contact.note || !contact.confirmed);
   const paymentsKnown = !!workspace && (workspace.payments.length > 0 || hasPeriodCoverage(period, workspace.bank.coverageStart, workspace.bank.coverageEnd));
   const accountingPeriods = Array.from(new Set(result?.data.accountingPeriods ?? [])).sort();
   const accountingPeriodLabel = accountingPeriods.map(value => formatPeriod(value).toLocaleLowerCase("ru")).join(" · ");
@@ -65,13 +75,20 @@ export default function BusinessPage() {
     if (!workspace) return { payers: [], invoices: [], payments: [] };
     const needle = query.trim().toLocaleLowerCase("ru");
     const names = new Map(workspace.counterparties.map(item => [item.id, item.name]));
+    for (const entry of allPayers) {
+      if ("members" in entry) {
+        for (const member of entry.members) names.set(member.id, `${member.name} ${entry.name}`);
+      }
+    }
     const matches = (value: string) => value.toLocaleLowerCase("ru").includes(needle);
     return {
-      payers: workspace.counterparties.filter(item => matches(`${item.name} ${item.inn}`)),
+      payers: allPayers.filter(item => "members" in item
+        ? matches(`${item.name} ${item.email}`) || item.members.some(member => matches(`${member.name} ${member.inn}`))
+        : matches(`${item.name} ${item.inn}`)),
       invoices: workspace.invoices.filter(item => (includeArchive || item.isCurrent) && (invoiceStatus === "all" || item.status === invoiceStatus) && matches(`${item.number} ${item.basis} ${names.get(item.counterpartyId) ?? ""}`)).sort((a, b) => b.period.localeCompare(a.period) || Number(b.isCurrent) - Number(a.isCurrent) || b.number.localeCompare(a.number, "ru", { numeric: true })),
-      payments: workspace.payments.filter(item => matches(`${item.counterpartyName} ${item.payerInn} ${item.description}`)).sort((a, b) => b.date.localeCompare(a.date)),
+      payments: workspace.payments.filter(item => matches(`${item.counterpartyName} ${item.payerInn} ${item.description} ${names.get(item.counterpartyId) ?? ""}`)).sort((a, b) => b.date.localeCompare(a.date)),
     };
-  }, [workspace, query, includeArchive, invoiceStatus]);
+  }, [workspace, allPayers, query, includeArchive, invoiceStatus]);
   const selectedRows = rows[view];
   const currentPage = Math.min(page, Math.max(1, Math.ceil(selectedRows.length / PAGE_SIZE)));
   const offset = (currentPage - 1) * PAGE_SIZE;
@@ -82,23 +99,33 @@ export default function BusinessPage() {
   }
   function created(invoice: BusinessInvoiceView) {
     setCreateOpen(false); setIncludeArchive(false); setInvoiceStatus("all");
-    changeScope({ period: invoice.period, view: "invoices", payer: counterpartyId || null });
+    changeScope({ period: invoice.period, view: "invoices", payer: counterpartyId ? group?.id ?? invoice.counterpartyId : null });
     reload(); setDetailInvoice(invoice);
     messageApi.success(invoice.providerState === "unknown" ? "Запрос сохранён. Создание в банке требует проверки." : `Счёт № ${invoice.number} создан`);
   }
 
-  return <ConfigProvider locale={ruRU}><div className="business-page">{context}<PageLayout title={payer?.name ?? "Бизнес"} subtitle={payer ? "Счета и поступления плательщика" : "Счета, акты и сверка поступлений"} actions={<Button type="primary" icon={<PlusOutlined />} disabled={!workspace?.counterparties.length} onClick={() => setCreateOpen(true)}>Создать счёт</Button>}>
-    {counterpartyId && <Button type="text" className="business-back" icon={<ArrowLeftOutlined />} onClick={() => changeScope({ payer: null, view: "payers" })}>Все плательщики</Button>}
+  return <ConfigProvider locale={ruRU}><div className="business-page">{context}<PageLayout title={selectedPayer?.name ?? "Бизнес"} subtitle={selectedPayer ? "Счета и поступления плательщика" : "Счета, акты и сверка поступлений"} actions={<>
+    {selectedPayer && <Button icon={<FilePdfOutlined aria-hidden="true" />} onClick={() => setReconciliationOpen(true)}>Акт сверки</Button>}
+    <Button type="primary" icon={<PlusOutlined aria-hidden="true" />} disabled={!workspace?.counterparties.length} onClick={() => setCreateOpen(true)}>Создать счёт</Button>
+  </>}>
+    {counterpartyId && <div className="business-payer-navigation">
+      <nav aria-label="Навигация по плательщикам">
+        <Button type="text" icon={<ArrowLeftOutlined aria-hidden="true" />} onClick={() => changeScope({ payer: null, view: "payers" })}>Все плательщики</Button>
+        {parentGroup && <><RightOutlined aria-hidden="true" /><Button type="text" onClick={() => changeScope({ payer: parentGroup.id })}>{parentGroup.name}</Button></>}
+      </nav>
+      {sharedEmail && <div className="business-shared-email"><span>Общая почта</span><a href={`mailto:${sharedEmail}`}>{sharedEmail}</a></div>}
+    </div>}
+    {group && <GroupContracts group={group} previousPeriod={workspace?.previousPeriod} onOpen={id => changeScope({ payer: id })} />}
     <div className="business-context-bar"><div className="business-period-control"><Select aria-label="Период" value={period} onChange={value => changeScope({ period: value })} options={[{ value: "all", label: "Все периоды" }, ...periodOptions.map(value => ({ value, label: formatPeriod(value) }))]} />{period !== "all" && <Button onClick={() => changeScope({ period: "all" })}>Показать все периоды</Button>}</div><Button type="text" icon={<ReloadOutlined />} loading={loading} onClick={reload}>Обновить</Button></div>
     <section className="business-scope" aria-label="Область расчётов"><h2>{scopeTitle}</h2><p>{period === "all" ? `${accountingPeriodLabel ? `Текущие счета: ${accountingPeriodLabel}.` : "Общий баланс по счетам всех месяцев."} Архивные версии не увеличивают сумму.` : "Начисления, оплаты и остаток по счетам — только за выбранный месяц. Авансы показаны отдельно за все периоды."}</p>{accountingPeriods.length > 0 && <nav className="business-period-links" aria-label="Месяцы учёта"><span>Месяцы учёта:</span>{accountingPeriods.map(value => <Button key={value} type="text" size="small" aria-pressed={period === value} onClick={() => changeScope({ period: value })}>{formatPeriod(value)}</Button>)}</nav>}</section>
     {error && <Alert className="business-load-error" type="error" showIcon message={error} description={workspace ? "На экране остаются данные последней успешной загрузки." : undefined} action={<Button onClick={reload}>Повторить</Button>} />}
     {!workspace ? !error && <div className="business-loading"><Skeleton active paragraph={{ rows: 3 }} /><Skeleton active paragraph={{ rows: 8 }} /></div> : <>
       <BusinessOverview summary={workspace.summary} bank={workspace.bank} onBank={() => setBankOpen(true)} />
       {requiresAllocation > 0 && <div className="business-review-strip"><InfoCircleOutlined /><p><strong>{formatMoney(requiresAllocation)} требуют распределения.</strong> Авансы учтены отдельно и не входят в эту сумму.</p><Button type="link" onClick={() => changeScope({ view: "payments" })}>Распределить</Button></div>}
-      {payer && <details className="business-payer-details"><summary>Реквизиты и контакты</summary><dl className="business-details"><div><dt>ИНН</dt><dd>{payer.inn || "Не указан"}</dd></div>{payer.address && <div><dt>Адрес</dt><dd>{payer.address}</dd></div>}{payer.contacts.map((contact, index) => <div key={index}><dt>Email {contact.confirmed ? "" : "(не подтверждён)"}</dt><dd>{contact.email}{contact.note && <span className="business-cell-note">{contact.note}</span>}</dd></div>)}</dl></details>}
+      {payer && <details className="business-payer-details"><summary>{parentGroup ? "Реквизиты, контакты и статус" : "Реквизиты и контакты"}</summary><dl className="business-details"><div><dt>ИНН</dt><dd>{payer.inn || "Не указан"}</dd></div>{payer.address && <div><dt>Адрес</dt><dd>{payer.address}</dd></div>}{contacts?.map((contact, index) => <div key={index}><dt>Email {contact.confirmed ? "" : "(не подтверждён)"}</dt><dd>{contact.email}{contact.note && <span className="business-cell-note">{contact.note}</span>}</dd></div>)}</dl>{parentGroup && typeof payer.inactive === "boolean" && <CounterpartyActivity counterparty={payer} refreshing={loading} onChanged={reload} />}</details>}
       <AppPanel className="business-register">
         <nav className="business-view-tabs" aria-label="Разделы бизнеса">
-          {!counterpartyId && <button type="button" aria-current={view === "payers" ? "page" : undefined} onClick={() => changeScope({ view: "payers" })}><TeamOutlined />Плательщики<span>{workspace.counterparties.length}</span></button>}
+          {!counterpartyId && <button type="button" aria-current={view === "payers" ? "page" : undefined} onClick={() => changeScope({ view: "payers" })}><TeamOutlined />Плательщики<span>{allPayers.length}</span></button>}
           <button type="button" aria-current={view === "invoices" ? "page" : undefined} onClick={() => changeScope({ view: "invoices" })}><FileTextOutlined />Счета и акты<span>{workspace.summary.invoiceCount}</span></button>
           <button type="button" aria-current={view === "payments" ? "page" : undefined} onClick={() => changeScope({ view: "payments" })}><BankOutlined />Поступления <span>{workspace.payments.length}</span></button>
         </nav>
@@ -113,7 +140,8 @@ export default function BusinessPage() {
         <div className="business-register__footer"><span>{selectedRows.length ? `${offset + 1}–${Math.min(offset + PAGE_SIZE, selectedRows.length)} из ${selectedRows.length}` : "Нет записей"}</span>{selectedRows.length > PAGE_SIZE && <Pagination size="small" pageSize={PAGE_SIZE} current={currentPage} total={selectedRows.length} showSizeChanger={false} onChange={setPage} />}</div>
       </AppPanel>
       <p className="business-footnote">{workspace.seller.name ? `${workspace.seller.name} · ` : ""}Суммы в рублях. Архивные счета и акты не увеличивают начисления.</p>
-      <InvoiceEditor open={createOpen} workspace={workspace} counterpartyId={counterpartyId} onClose={() => setCreateOpen(false)} onCreated={created} />
+      <InvoiceEditor open={createOpen} workspace={workspace} counterpartyId={payer?.id} groupMembers={group?.members} onClose={() => setCreateOpen(false)} onCreated={created} />
+      {selectedPayer && <ReconciliationDrawer open={reconciliationOpen} payer={selectedPayer} period={period} onClose={() => setReconciliationOpen(false)} />}
       <BankDrawer open={bankOpen} bank={workspace.bank} period={period} onClose={() => setBankOpen(false)} onChanged={reload} />
     </>}
     <InvoiceDetailDrawer invoice={detailInvoice} onClose={() => setDetailInvoice(null)} onChanged={reload} />

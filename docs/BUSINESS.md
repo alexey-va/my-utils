@@ -15,6 +15,13 @@ Quick links use `accountingPeriods` (current invoices); the full selector keeps
 archived document periods. Invoice charges, paid amounts and remainder use the
 selected period; eligible advances remain global and are labelled separately.
 
+When the owner groups several contracts under one tenant, the payer register
+shows one row with their combined balances. Search accepts the tenant name,
+legal name, or a member's INN. The tenant page shows the shared email, links to
+each contract and the server-filtered invoices and receipts for the group.
+Each contract retains its own billing identity, documents and activity status.
+An invoice created from a group requires choosing the legal payer first.
+
 ## Accounting semantics
 
 - Money is integer kopecks. Decimal strings are parsed with exact arithmetic;
@@ -60,6 +67,10 @@ draft; uncertain bank writes disable immediate resubmission and require review.
 
 Document downloads use the shared authenticated client and its JWT refresh
 flow, fetch bytes as a Blob, and revoke temporary object URLs after download.
+«Акт сверки» downloads a PDF for an inclusive date range. The tenant page
+defaults to all contracts and also offers each member individually. A legal
+payer's page opens the form for that payer. The date fields initially cover
+the selected month, or the year to date when all periods are displayed.
 Bank tokens use password inputs, clear after an attempt or closing the drawer,
 and never enter browser storage. Synchronization is manual and date-bounded.
 

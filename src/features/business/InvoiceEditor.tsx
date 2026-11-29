@@ -15,7 +15,7 @@ function templateDraft(payer: BusinessCounterpartyView | undefined, templateId?:
   return { templateId: template?.id ?? "", basis: template?.basis ?? "", items: template?.items.map(item => ({ description: item.description, quantity: item.quantity, unit: item.unit, price: formatAmountInput(item.priceMinor) })) ?? [emptyItem()] };
 }
 
-export default function InvoiceEditor({ open, workspace, counterpartyId, onClose, onCreated }: { open: boolean; workspace: BusinessWorkspace; counterpartyId?: string; onClose: () => void; onCreated: (invoice: BusinessInvoiceView) => void }) {
+export default function InvoiceEditor({ open, workspace, counterpartyId, groupMembers, onClose, onCreated }: { open: boolean; workspace: BusinessWorkspace; counterpartyId?: string; groupMembers?: BusinessCounterpartyView[]; onClose: () => void; onCreated: (invoice: BusinessInvoiceView) => void }) {
   const [form] = Form.useForm<Draft>();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -23,8 +23,9 @@ export default function InvoiceEditor({ open, workspace, counterpartyId, onClose
   const payerId = Form.useWatch("counterpartyId", form);
   const provider = Form.useWatch("provider", form);
   const items = Form.useWatch("items", form) as DraftItem[] | undefined;
-  const payer = workspace.counterparties.find(item => item.id === payerId);
-  const canUseBank = workspace.bank.connected && payer?.entityType !== "person";
+  const counterparties = groupMembers ?? workspace.counterparties;
+  const payer = counterparties.find(item => item.id === payerId);
+  const canUseBank = workspace.bank.connected && !!payer && payer.entityType !== "person";
   const amounts = (items ?? []).map(item => {
     const price = parseMoneyMinor(item?.price ?? "");
     return price === null ? null : lineAmountMinor(price, item?.quantity ?? "");
@@ -33,7 +34,7 @@ export default function InvoiceEditor({ open, workspace, counterpartyId, onClose
 
   useEffect(() => {
     if (!open) return;
-    const selected = workspace.counterparties.find(item => item.id === counterpartyId) ?? workspace.counterparties[0];
+    const selected = counterparties.find(item => item.id === counterpartyId) ?? (groupMembers ? undefined : counterparties[0]);
     const today = localToday();
     form.resetFields();
     form.setFieldsValue({ counterpartyId: selected?.id, ...templateDraft(selected), period: today.slice(0, 7), issueDate: today, dueDate: "", number: "", provider: "local" });
@@ -65,11 +66,11 @@ export default function InvoiceEditor({ open, workspace, counterpartyId, onClose
     } finally { setSaving(false); }
   }
 
-  return <Drawer title="Новый счёт" open={open} onClose={saving ? undefined : onClose} closable={!saving} maskClosable={!saving} keyboard={!saving} width={740} rootClassName="business-drawer" destroyOnHidden footer={<div className="business-drawer-footer"><div><span>Итого, без НДС</span><strong>{Number.isSafeInteger(total) ? formatMoney(total) : "Проверьте сумму"}</strong></div><Button type="primary" loading={saving} disabled={uncertain || !workspace.counterparties.length} onClick={() => form.submit()}>Создать счёт</Button></div>}>
+  return <Drawer title="Новый счёт" open={open} onClose={saving ? undefined : onClose} closable={!saving} maskClosable={!saving} keyboard={!saving} width={740} rootClassName="business-drawer" destroyOnHidden footer={<div className="business-drawer-footer"><div><span>Итого, без НДС</span><strong>{Number.isSafeInteger(total) ? formatMoney(total) : "Проверьте сумму"}</strong></div><Button type="primary" loading={saving} disabled={uncertain || !payer} onClick={() => form.submit()}>Создать счёт</Button></div>}>
     <p className="business-intro">Создайте документ для плательщика. Отправить готовый счёт можно после скачивания.</p>
     {error && <Alert type={uncertain ? "warning" : "error"} showIcon message={error} className="business-form-alert" />}
     <Form form={form} layout="vertical" onFinish={save} disabled={saving} requiredMark={false}>
-      <Form.Item label="Плательщик" name="counterpartyId" rules={[{ required: true, message: "Выберите плательщика" }]}><Select showSearch optionFilterProp="label" placeholder="Выберите плательщика" options={workspace.counterparties.map(item => ({ value: item.id, label: item.name }))} onChange={value => { const next = workspace.counterparties.find(item => item.id === value); form.setFieldsValue({ ...templateDraft(next), provider: "local" }); }} /></Form.Item>
+      <Form.Item label="Плательщик" name="counterpartyId" rules={[{ required: true, message: "Выберите плательщика" }]}><Select showSearch optionFilterProp="label" placeholder="Выберите плательщика" options={counterparties.map(item => ({ value: item.id, label: item.name }))} onChange={value => { const next = counterparties.find(item => item.id === value); form.setFieldsValue({ ...templateDraft(next), provider: "local" }); }} /></Form.Item>
       {!!payer?.templates.length && <Form.Item label="Договор / помещение" name="templateId" rules={[{ required: true, message: "Выберите договор" }]}><Select options={payer.templates.map(item => ({ value: item.id, label: item.label }))} onChange={value => form.setFieldsValue(templateDraft(payer, value))} /></Form.Item>}
       <div className="business-form-grid">
         <Form.Item label="Период услуг" name="period" rules={[{ required: true, message: "Укажите месяц" }]}><Input type="month" /></Form.Item>

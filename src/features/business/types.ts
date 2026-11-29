@@ -3,6 +3,7 @@ export type BusinessLineItem = { description: string; quantity: string; unit: st
 export type InvoiceTemplate = { id: string; label: string; basis: string; items: BusinessLineItem[] };
 export type BusinessSeller = { name: string; inn: string; address: string; bankName: string; bankBik: string; bankAccount: string; bankCorrespondentAccount: string };
 export type BusinessCounterparty = { id: string; name: string; entityType: "company" | "ip" | "person"; inn: string; address: string; contacts: BusinessContact[]; templates: InvoiceTemplate[]; inactive?: boolean };
+export type BusinessTenantGroup = { id: string; name: string; email: string; counterpartyIds: string[] };
 export type BusinessDocument = { id: string; kind: "invoice" | "act" | "other"; filename: string; mimeType: string; size: number; sha256: string };
 export type BusinessInvoice = {
   id: string; counterpartyId: string; templateId: string; number: string; issueDate: string; dueDate: string;
@@ -24,5 +25,5 @@ export type BusinessSummary = {
   invoiceCount: number; counterpartyCount: number; paidInvoiceCount: number; partialInvoiceCount: number;
   unreviewedInvoiceCount: number; reconciliationComplete: boolean;
 };
-export type BusinessWorkspace = { seller: BusinessSeller; counterparties: BusinessCounterpartyView[]; invoices: BusinessInvoiceView[]; payments: BusinessPaymentView[]; summary: BusinessSummary; bank: BusinessBank; periods: string[]; accountingPeriods: string[]; nextInvoiceNumber: string; previousPeriod?: string };
+export type BusinessWorkspace = { seller: BusinessSeller; counterparties: BusinessCounterpartyView[]; tenantGroups?: BusinessTenantGroup[]; invoices: BusinessInvoiceView[]; payments: BusinessPaymentView[]; summary: BusinessSummary; bank: BusinessBank; periods: string[]; accountingPeriods: string[]; nextInvoiceNumber: string; previousPeriod?: string };
 export type CreateBusinessInvoice = { counterpartyId: string; templateId: string; period: string; issueDate: string; dueDate?: string; number?: string; basis?: string; items: BusinessLineItem[]; provider: "local" | "tochka" };

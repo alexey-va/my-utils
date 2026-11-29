@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { apiRequest } from "../../api/client";
 import { storeSession } from "../../auth/session";
-import { allocateBusinessPayment, connectBusinessBank, createBusinessInvoice, disconnectBusinessBank, fetchBusinessWorkspace, reverseBusinessAllocation, setBusinessCounterpartyStatus, syncBusinessBank } from "./api";
+import { allocateBusinessPayment, connectBusinessBank, createBusinessInvoice, disconnectBusinessBank, downloadBusinessReconciliation, fetchBusinessWorkspace, reverseBusinessAllocation, setBusinessCounterpartyStatus, syncBusinessBank } from "./api";
 
 afterEach(() => { vi.unstubAllGlobals(); localStorage.clear(); });
 const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
@@ -44,5 +44,29 @@ describe("Business API boundary", () => {
     const result = await apiRequest<Blob>("/api/admin/business/files/test", { responseType: "blob", cache: "no-store" });
     expect(new Uint8Array(await result.arrayBuffer())).toEqual(bytes);
     expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+  it("downloads the selected reconciliation as a private PDF with a distinct filename", async () => {
+    const bytes = new Uint8Array([37, 80, 68, 70, 0, 255]);
+    const fetchMock = vi.fn().mockResolvedValue(new Response(bytes, { headers: { "content-type": "application/pdf" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const create = vi.fn<(blob: Blob) => string>().mockReturnValue("blob:reconciliation");
+    const revoke = vi.fn();
+    vi.stubGlobal("URL", class extends URL { static createObjectURL = create; static revokeObjectURL = revoke; });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      expect(this.href).toBe("blob:reconciliation");
+      expect(this.download).toBe("Акт сверки — Тест — 2030-01-01_2030-02-15.pdf");
+    });
+    vi.useFakeTimers();
+    try {
+      await downloadBusinessReconciliation({ id: "group:example", name: "Тест" }, "2030-01-01", "2030-02-15");
+      expect(fetchMock).toHaveBeenCalledWith("/api/admin/business/reconciliation?counterpartyId=group%3Aexample&from=2030-01-01&to=2030-02-15", expect.objectContaining({ method: "GET", cache: "no-store" }));
+      expect(new Uint8Array(await create.mock.calls[0][0].arrayBuffer())).toEqual(bytes);
+      expect(click).toHaveBeenCalledOnce();
+      vi.runOnlyPendingTimers();
+      expect(revoke).toHaveBeenCalledWith("blob:reconciliation");
+    } finally {
+      click.mockRestore();
+      vi.useRealTimers();
+    }
   });
 });
