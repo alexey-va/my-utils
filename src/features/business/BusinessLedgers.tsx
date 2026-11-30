@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { Button, Empty, message } from "antd";
-import { ArrowRightOutlined, DownloadOutlined, FileTextOutlined } from "@ant-design/icons";
+import { ArrowRightOutlined, DownloadOutlined, FileTextOutlined, MailOutlined } from "@ant-design/icons";
 import { downloadBusinessDocument } from "./api";
-import { amountRequiringAllocation, formatDate, formatMoney, formatInvoicePeriod, paymentClassificationLabels, paymentOutsideAccounting } from "./format";
+import { amountRequiringAllocation, formatDate, formatMoney, formatInvoicePeriod, notificationChannelLabels, paymentClassificationLabels, paymentOutsideAccounting } from "./format";
 import { InvoiceStatusLabel } from "./BusinessOverview";
 import type { BusinessCounterpartyView, BusinessDocument, BusinessInvoiceView, BusinessPaymentView } from "./types";
 
@@ -19,15 +19,17 @@ export function DocumentButton({ document, compact = false }: { document: Busine
   return <>{context}<Button size={compact ? "small" : "middle"} type={compact ? "text" : "default"} icon={<DownloadOutlined />} loading={loading} onClick={download} aria-label={`Скачать ${document.filename}`} title={document.filename}>{compact ? label : document.filename}</Button></>;
 }
 
-export function InvoiceLedger({ rows, counterparties, onOpen }: { rows: BusinessInvoiceView[]; counterparties: BusinessCounterpartyView[]; onOpen: (id: string) => void }) {
-  if (!rows.length) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Подходящих счетов пока нет. Измените фильтры или создайте новый счёт." />;
+export function InvoiceLedger({ rows, counterparties, groupNames, emptyText, onOpen }: { rows: BusinessInvoiceView[]; counterparties: BusinessCounterpartyView[]; groupNames?: ReadonlyMap<string, string>; emptyText?: string; onOpen: (id: string) => void }) {
+  if (!rows.length) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={emptyText ?? "Подходящих счетов пока нет. Измените фильтры или создайте новый счёт."} />;
   const names = new Map(counterparties.map(payer => [payer.id, payer.name]));
   return <div className="business-ledger" role="table" aria-label="Счета и акты">
-    <div className="business-ledger__head business-invoice-grid" role="row"><span role="columnheader">Счёт / плательщик</span><span role="columnheader">Период</span><span role="columnheader">Статус</span><span role="columnheader">Сумма</span><span role="columnheader">Документы</span></div>
+    <div className="business-ledger__head business-invoice-grid" role="row"><span role="columnheader">Счёт / плательщик</span><span role="columnheader">Период</span><span role="columnheader">Оплата</span><span role="columnheader">Сумма</span><span role="columnheader">Документы</span></div>
     {rows.map(row => {
       const quickFiles = ["invoice", "act"].flatMap(kind => { const file = row.documents.find(document => document.kind === kind && document.mimeType === "application/pdf") ?? row.documents.find(document => document.kind === kind); return file ? [file] : []; });
       return <div className={`business-invoice-grid business-ledger__row${row.isCurrent ? "" : " business-ledger__row--archived"}`} role="row" key={row.id}>
-        <div className="business-invoice-name" role="cell"><FileTextOutlined /><div><button className="business-text-button business-payer-title" onClick={() => onOpen(row.id)}>Счёт № {row.number}</button><span className="business-cell-note">{names.get(row.counterpartyId) ?? "Плательщик"}</span></div></div>
+        <div className="business-invoice-name" role="cell"><FileTextOutlined aria-hidden="true" /><div><button className="business-text-button business-payer-title" onClick={() => onOpen(row.id)}>Счёт № {row.number}</button><span className="business-cell-note">{groupNames?.get(row.counterpartyId) ?? names.get(row.counterpartyId) ?? "Плательщик"}</span>
+          {(row.isCurrent || row.notification) && <span className="business-cell-note business-invoice-delivery"><MailOutlined aria-hidden="true" />{row.notification ? `Отправлен ${formatDate(row.notification.sentAt)} · ${notificationChannelLabels[row.notification.channel]}` : "Нет отметки об отправке"}</span>}
+        </div></div>
         <div role="cell" className="business-invoice-period"><span className="business-mobile-label">Период</span>{formatInvoicePeriod(row)}<span className="business-cell-note">от {formatDate(row.issueDate)}</span></div>
         <div role="cell" className="business-invoice-status"><InvoiceStatusLabel status={row.status} />{row.providerState === "unknown" && <span className="business-cell-note">Создание в банке требует проверки</span>}</div>
         <div className="business-money-cell" role="cell"><span className="business-mobile-label">Сумма</span>{formatMoney(row.amountMinor)}{row.paidMinor > 0 && <span className="business-cell-note">Оплачено {formatMoney(row.paidMinor)}</span>}</div>

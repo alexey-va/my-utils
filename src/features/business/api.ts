@@ -1,6 +1,6 @@
 import { apiClient } from "../../api/client";
 import { apiEndpoints } from "../../api/endpoints";
-import type { BusinessAllocation, BusinessBank, BusinessCounterparty, BusinessDocument, BusinessInvoiceView, BusinessWorkspace, CreateBusinessInvoice } from "./types";
+import type { BusinessAllocation, BusinessBank, BusinessCounterparty, BusinessDocument, BusinessInvoiceView, BusinessWorkspace, CreateBusinessInvoice, InvoiceNotification } from "./types";
 
 export function fetchBusinessWorkspace(period: string, counterpartyId?: string, signal?: AbortSignal): Promise<BusinessWorkspace> {
   const query = new URLSearchParams({ period });
@@ -10,6 +10,14 @@ export function fetchBusinessWorkspace(period: string, counterpartyId?: string, 
 
 export function createBusinessInvoice(body: CreateBusinessInvoice): Promise<BusinessInvoiceView> {
   return apiClient.post(apiEndpoints.admin.businessInvoices, body);
+}
+
+export function setInvoiceNotification(id: string, notification: Omit<InvoiceNotification, "sentAt"> & { sentAt?: string }): Promise<void> {
+  return apiClient.put(apiEndpoints.admin.businessInvoiceNotification(id), notification);
+}
+
+export function clearInvoiceNotification(id: string): Promise<void> {
+  return apiClient.delete(apiEndpoints.admin.businessInvoiceNotification(id));
 }
 
 export function setBusinessCounterpartyStatus(id: string, inactive: boolean): Promise<void> {

@@ -1,12 +1,21 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { apiRequest } from "../../api/client";
 import { storeSession } from "../../auth/session";
-import { allocateBusinessPayment, connectBusinessBank, createBusinessInvoice, disconnectBusinessBank, downloadBusinessReconciliation, fetchBusinessWorkspace, reverseBusinessAllocation, setBusinessCounterpartyStatus, syncBusinessBank } from "./api";
+import { allocateBusinessPayment, clearInvoiceNotification, connectBusinessBank, createBusinessInvoice, disconnectBusinessBank, downloadBusinessReconciliation, fetchBusinessWorkspace, reverseBusinessAllocation, setBusinessCounterpartyStatus, setInvoiceNotification, syncBusinessBank } from "./api";
 
 afterEach(() => { vi.unstubAllGlobals(); localStorage.clear(); });
 const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
 
 describe("Business API boundary", () => {
+  it("records and clears delivery on the exact invoice with 204 responses and server time by default", async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await setInvoiceNotification("invoice /?#", { channel: "email", recipient: "contact@example.test" });
+    await clearInvoiceNotification("invoice /?#");
+    const path = "/api/admin/business/invoices/invoice%20%2F%3F%23/notification";
+    expect(fetchMock).toHaveBeenNthCalledWith(1, path, expect.objectContaining({ method: "PUT", body: JSON.stringify({ channel: "email", recipient: "contact@example.test" }) }));
+    expect(fetchMock).toHaveBeenNthCalledWith(2, path, expect.objectContaining({ method: "DELETE", body: undefined }));
+  });
   it("uses scoped admin endpoints, kopecks, and uncached private reads", async () => {
     const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(json({})));
     vi.stubGlobal("fetch", fetchMock);

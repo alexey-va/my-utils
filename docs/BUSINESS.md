@@ -65,6 +65,15 @@ Creating via Tochka is available for companies/IPs with a connected bank.
 Neither action sends the document to a payer. Rejected requests preserve the
 draft; uncertain bank writes disable immediate resubmission and require review.
 
+Invoice details can record an already completed send by email, MAX, WhatsApp
+or another channel. The operator chooses the recipient and may enter the
+actual send time. By default the server timestamps the mark. Email starts
+with the tenant group's address or the payer's confirmed contact.
+`/business?view=invoices&notify=pending` lists current invoices with an open
+balance and no recorded send. Each mark belongs to the specific invoice
+version. Archived versions retain their marks and clearing a current mark
+returns the invoice to this list while a balance remains.
+
 Document downloads use the shared authenticated client and its JWT refresh
 flow, fetch bytes as a Blob, and revoke temporary object URLs after download.
 «Акт сверки» downloads a PDF for an inclusive date range. The tenant page

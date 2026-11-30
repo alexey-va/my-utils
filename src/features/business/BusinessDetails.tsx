@@ -4,6 +4,7 @@ import { ApiError } from "../../api/errors";
 import { allocateBusinessPayment, fetchBusinessWorkspace, reverseBusinessAllocation } from "./api";
 import { DocumentButton } from "./BusinessLedgers";
 import { InvoiceStatusLabel } from "./BusinessOverview";
+import InvoiceNotificationSection from "./InvoiceNotificationSection";
 import { amountRequiringAllocation, formatAmountInput, formatDate, formatMoney, formatInvoicePeriod, parseMoneyMinor, paymentClassificationLabels, paymentOutsideAccounting } from "./format";
 import type { BusinessAllocation, BusinessInvoiceView, BusinessPaymentView, BusinessWorkspace } from "./types";
 
@@ -75,12 +76,14 @@ export function InvoiceDetailDrawer({ invoice: initialInvoice, onClose, onChange
   const { workspace, loading, error, reload } = useDetailWorkspace(!!initialInvoice);
   const invoice = workspace?.invoices.find(item => item.id === initialInvoice?.id) ?? initialInvoice;
   const payer = workspace?.counterparties.find(item => item.id === invoice?.counterpartyId);
+  const groupEmail = workspace?.tenantGroups?.find(group => group.counterpartyIds.includes(invoice?.counterpartyId ?? ""))?.email;
   const history = workspace?.invoices.filter(item => !item.isCurrent && item.id !== invoice?.id && item.counterpartyId === invoice?.counterpartyId && item.templateId === invoice?.templateId && item.period === invoice?.period) ?? [];
   const changed = () => { reload(); onChanged(); };
-  return <Drawer open={!!initialInvoice} title={invoice ? `Счёт № ${invoice.number}` : "Счёт"} onClose={onClose} width={680} rootClassName="business-drawer" destroyOnHidden>{invoice && <>
+  return <Drawer open={!!initialInvoice} title={invoice ? `Счёт № ${invoice.number}` : "Счёт"} onClose={onClose} width="min(680px, 100vw)" rootClassName="business-drawer" destroyOnHidden>{invoice && <>
     <div className="business-invoice-hero"><div><p>{payer?.name ?? ""}</p><strong>{formatMoney(invoice.amountMinor)}</strong></div><InvoiceStatusLabel status={invoice.status} /></div>
     {invoice.providerState === "unknown" && <Alert showIcon type="warning" message="Создание в Точке требует проверки" description="Банк не подтвердил результат запроса. Проверьте документ в Точке перед повторным созданием." className="business-form-alert" />}
     {!invoice.isCurrent && <Alert showIcon type="info" message="Архивная версия" description="Документ сохранён для истории и не учитывается в суммах к оплате." className="business-form-alert" />}
+    <InvoiceNotificationSection key={invoice.id} invoice={invoice} defaultEmail={groupEmail || payer?.contacts.find(contact => contact.confirmed)?.email || ""} refreshing={loading || !workspace || !!error} onChanged={changed} />
     <dl className="business-details"><div><dt>Период услуг</dt><dd>{formatInvoicePeriod(invoice)}</dd></div><div><dt>Дата счёта</dt><dd>{formatDate(invoice.issueDate)}</dd></div><div><dt>Оплатить до</dt><dd>{invoice.dueDate ? formatDate(invoice.dueDate) : "Не указано"}</dd></div><div><dt>НДС</dt><dd>{invoice.vat || "Без НДС"}</dd></div><div><dt>Основание</dt><dd>{invoice.basis || "—"}</dd></div></dl>
     <section><h3 className="business-section-heading">Документы</h3>{invoice.documents.length ? <div className="business-document-list">{invoice.documents.map(document => <div key={document.id}><span className="business-document-kind">{document.kind === "invoice" ? "Счёт" : document.kind === "act" ? "Акт" : "Документ"}</span><DocumentButton document={document} /><span className="business-cell-note">{Math.max(1, Math.round(document.size / 1024))} КБ</span></div>)}</div> : <p className="business-intro">Файл пока недоступен. Обновите данные после завершения создания.</p>}</section>
     <section><h3 className="business-section-heading">Состав счёта</h3><div className="business-item-list">{invoice.items.map((item, index) => <div key={index}><div><strong>{item.description}</strong><span className="business-cell-note">{item.quantity} {item.unit} × {formatMoney(item.priceMinor)}</span></div><strong>{formatMoney(item.amountMinor)}</strong></div>)}</div></section>

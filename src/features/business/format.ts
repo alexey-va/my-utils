@@ -1,8 +1,13 @@
-import type { BusinessInvoice, BusinessPaymentView, InvoiceStatus, PaymentClassification } from "./types";
+import type { BusinessInvoice, BusinessInvoiceView, BusinessPaymentView, InvoiceNotification, InvoiceStatus, PaymentClassification } from "./types";
 
 export const invoiceStatusLabels: Record<InvoiceStatus, string> = {
   paid: "Оплачен", partial: "Частичная оплата", unmatched: "Оплата не найдена в выписках Точки", unreviewed: "Не сверено", archived: "Архивная версия",
 };
+
+export const notificationChannelLabels: Record<InvoiceNotification["channel"], string> = {
+  email: "Email", max: "MAX", whatsapp: "WhatsApp", other: "Другой канал",
+};
+export const needsInvoiceNotification = (invoice: BusinessInvoiceView): boolean => invoice.isCurrent && invoice.outstandingMinor > 0 && !invoice.notification;
 
 export const paymentClassificationLabels: Record<PaymentClassification, string> = {
   rental: "Поступление по аренде", historical: "Оплата прошлых периодов", outside_period: "До периода учёта", unclassified: "Назначение требует проверки",

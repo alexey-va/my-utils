@@ -166,6 +166,15 @@
 .business-ledger__head.business-invoice-grid > :nth-child(2), .business-ledger__head.business-invoice-grid > :nth-child(3) { text-align: left; }
 .business-invoice-name { display: flex; align-items: center; min-width: 0; gap: 12px; }
 .business-invoice-name > .anticon { color: var(--linear-ink-muted); font-size: 18px; }
+.business-invoice-delivery { display: flex; align-items: baseline; gap: 6px; }
+.business-invoice-delivery > .anticon { flex: none; }
+.business-notification { padding: 16px 0; border-block: 1px solid var(--linear-hairline); }
+.business-notification__header { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 12px 20px; }
+.business-notification__header > div { min-width: 0; }
+.business-notification h3 { margin: 0; color: var(--linear-ink); font-size: 14px; font-weight: 550; }
+.business-notification p { margin: 4px 0 0; color: var(--linear-ink-muted); font-size: 12px; overflow-wrap: anywhere; }
+.business-notification form, .business-notification .ant-alert { margin-top: 16px; }
+.business-notification__actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .business-invoice-period { font-size: 12px; }
 .business-quick-files { display: flex; justify-content: flex-end; align-items: center; gap: 1px; flex-wrap: wrap; }
 .business-quick-files .ant-btn { font-size: 11px; padding-inline: 6px; }

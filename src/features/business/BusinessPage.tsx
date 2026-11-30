@@ -14,7 +14,7 @@ import InvoiceEditor from "./InvoiceEditor";
 import BankDrawer from "./BankDrawer";
 import ReconciliationDrawer from "./ReconciliationDrawer";
 import { payerRows, type TenantGroupRow } from "./payerRows";
-import { amountRequiringAllocation, formatMoney, formatPeriod, hasPeriodCoverage, invoiceStatusLabels } from "./format";
+import { amountRequiringAllocation, formatMoney, formatPeriod, hasPeriodCoverage, invoiceStatusLabels, needsInvoiceNotification } from "./format";
 import type { BusinessInvoiceView, BusinessPaymentView, BusinessWorkspace, InvoiceStatus } from "./types";
 import "./business.css";
 
@@ -32,6 +32,8 @@ export default function BusinessPage() {
   const [result, setResult] = useState<{ scope: string; data: BusinessWorkspace } | null>(null);
   const [query, setQuery] = useState("");
   const [invoiceStatus, setInvoiceStatus] = useState<InvoiceStatus | "all">("all");
+  const pendingOnly = params.get("notify") === "pending";
+  const paymentStatus = pendingOnly && invoiceStatus === "paid" ? "all" : invoiceStatus;
   const [includeArchive, setIncludeArchive] = useState(false);
   const [page, setPage] = useState(1);
   const [revision, setRevision] = useState(0);
@@ -44,7 +46,15 @@ export default function BusinessPage() {
   const [detailPayment, setDetailPayment] = useState<BusinessPaymentView | null>(null);
   const [messageApi, context] = message.useMessage();
   const workspace = result?.scope === scope ? result.data : null;
+  const pendingCount = workspace?.invoices.filter(needsInvoiceNotification).length ?? 0;
   const allPayers = useMemo(() => workspace ? payerRows(workspace) : [], [workspace]);
+  const groupNames = useMemo(() => {
+    const names = new Map<string, string>();
+    for (const payer of allPayers) {
+      if ("members" in payer) for (const member of payer.members) names.set(member.id, payer.name);
+    }
+    return names;
+  }, [allPayers]);
   const payer = workspace?.counterparties.find(item => item.id === counterpartyId);
   const group = allPayers.find((item): item is TenantGroupRow => "members" in item && item.id === counterpartyId);
   const parentGroup = workspace?.tenantGroups?.find(item => item.counterpartyIds.includes(counterpartyId));
@@ -74,21 +84,16 @@ export default function BusinessPage() {
   const rows = useMemo(() => {
     if (!workspace) return { payers: [], invoices: [], payments: [] };
     const needle = query.trim().toLocaleLowerCase("ru");
-    const names = new Map(workspace.counterparties.map(item => [item.id, item.name]));
-    for (const entry of allPayers) {
-      if ("members" in entry) {
-        for (const member of entry.members) names.set(member.id, `${member.name} ${entry.name}`);
-      }
-    }
+    const names = new Map(workspace.counterparties.map(item => [item.id, `${item.name} ${groupNames.get(item.id) ?? ""}`]));
     const matches = (value: string) => value.toLocaleLowerCase("ru").includes(needle);
     return {
       payers: allPayers.filter(item => "members" in item
         ? matches(`${item.name} ${item.email}`) || item.members.some(member => matches(`${member.name} ${member.inn}`))
         : matches(`${item.name} ${item.inn}`)),
-      invoices: workspace.invoices.filter(item => (includeArchive || item.isCurrent) && (invoiceStatus === "all" || item.status === invoiceStatus) && matches(`${item.number} ${item.basis} ${names.get(item.counterpartyId) ?? ""}`)).sort((a, b) => b.period.localeCompare(a.period) || Number(b.isCurrent) - Number(a.isCurrent) || b.number.localeCompare(a.number, "ru", { numeric: true })),
+      invoices: workspace.invoices.filter(item => (includeArchive || item.isCurrent) && (!pendingOnly || needsInvoiceNotification(item)) && (paymentStatus === "all" || item.status === paymentStatus) && matches(`${item.number} ${item.basis} ${names.get(item.counterpartyId) ?? ""}`)).sort((a, b) => b.period.localeCompare(a.period) || Number(b.isCurrent) - Number(a.isCurrent) || b.number.localeCompare(a.number, "ru", { numeric: true })),
       payments: workspace.payments.filter(item => matches(`${item.counterpartyName} ${item.payerInn} ${item.description} ${names.get(item.counterpartyId) ?? ""}`)).sort((a, b) => b.date.localeCompare(a.date)),
     };
-  }, [workspace, allPayers, query, includeArchive, invoiceStatus]);
+  }, [workspace, allPayers, groupNames, query, includeArchive, pendingOnly, paymentStatus]);
   const selectedRows = rows[view];
   const currentPage = Math.min(page, Math.max(1, Math.ceil(selectedRows.length / PAGE_SIZE)));
   const offset = (currentPage - 1) * PAGE_SIZE;
@@ -97,9 +102,14 @@ export default function BusinessPage() {
     setParams(current => { const next = new URLSearchParams(current); for (const [key, value] of Object.entries(values)) { if (value === null) next.delete(key); else next.set(key, value); } return next; });
     setPage(1); setQuery(""); setDetailInvoice(null); setDetailPayment(null);
   }
+  function togglePending(checked: boolean) {
+    const next = new URLSearchParams(params);
+    if (checked) next.set("notify", "pending"); else next.delete("notify");
+    setParams(next); setPage(1);
+  }
   function created(invoice: BusinessInvoiceView) {
     setCreateOpen(false); setIncludeArchive(false); setInvoiceStatus("all");
-    changeScope({ period: invoice.period, view: "invoices", payer: counterpartyId ? group?.id ?? invoice.counterpartyId : null });
+    changeScope({ period: invoice.period, view: "invoices", payer: counterpartyId ? group?.id ?? invoice.counterpartyId : null, notify: null });
     reload(); setDetailInvoice(invoice);
     messageApi.success(invoice.providerState === "unknown" ? "Запрос сохранён. Создание в банке требует проверки." : `Счёт № ${invoice.number} создан`);
   }
@@ -130,11 +140,15 @@ export default function BusinessPage() {
           <button type="button" aria-current={view === "payments" ? "page" : undefined} onClick={() => changeScope({ view: "payments" })}><BankOutlined />Поступления <span>{workspace.payments.length}</span></button>
         </nav>
         <div className="business-register__top"><div><h2>{view === "payers" ? "Расчёты с плательщиками" : view === "invoices" ? "Реестр документов" : "Поступления"}</h2><p>{view === "payers" ? `${period === "all" ? "Баланс счетов и авансы за все периоды" : `Счета за ${formatPeriod(period).toLocaleLowerCase("ru")}, авансы за все периоды`}. Нажмите на плательщика, чтобы открыть всю историю.` : view === "invoices" ? "Счёт и акт относятся к одной сумме. Все версии доступны в истории." : "Поступления за все периоды. Выбранный месяц ограничивает только сводку; записи до начала учёта не входят в текущие суммы."}</p></div><Input prefix={<SearchOutlined />} allowClear placeholder={view === "payers" ? "Название или ИНН" : view === "invoices" ? "Номер, плательщик, основание" : "Плательщик или назначение"} aria-label="Поиск в бизнесе" value={query} onChange={event => { setQuery(event.target.value); setPage(1); }} /></div>
-        {view === "invoices" && <div className="business-register__filters"><Select aria-label="Статус счёта" value={invoiceStatus} onChange={value => { setInvoiceStatus(value); setPage(1); }} options={[{ value: "all", label: "Все статусы" }, ...(["paid", "partial", "unmatched", "unreviewed"] as InvoiceStatus[]).map(value => ({ value, label: invoiceStatusLabels[value] }))]} /><label className="business-switch-label"><Switch size="small" checked={includeArchive} onChange={value => { setIncludeArchive(value); setPage(1); }} />Архивные версии</label></div>}
+        {view === "invoices" && <div className="business-register__filters">
+          <Select aria-label="Статус оплаты" value={paymentStatus} onChange={value => { setInvoiceStatus(value); setPage(1); }} options={[{ value: "all", label: "Все статусы оплаты" }, ...(["paid", "partial", "unmatched", "unreviewed"] as InvoiceStatus[]).filter(value => !pendingOnly || value !== "paid").map(value => ({ value, label: invoiceStatusLabels[value] }))]} />
+          <label className="business-switch-label"><Switch size="small" aria-label="Осталось уведомить" checked={pendingOnly} onChange={togglePending} />Осталось уведомить · {pendingCount}</label>
+          <label className="business-switch-label"><Switch size="small" disabled={pendingOnly} checked={includeArchive && !pendingOnly} onChange={value => { setIncludeArchive(value); setPage(1); }} />Архивные версии</label>
+        </div>}
         {view === "payments" && <div className="business-payments-summary"><div><span>{period === "all" ? "Поступило за месяцы учёта" : "Поступило за выбранный период"}</span><strong>{paymentsKnown ? formatMoney(workspace.summary.receivedMinor) : "Нет данных"}</strong><span className="business-cash-periods">{period === "all" ? accountingPeriodLabel || "Месяцы учёта пока не заданы" : formatPeriod(period)}</span>{workspace.summary.historicalReceivedMinor > 0 && <span className="business-cash-history">Поступления до начала учёта за {period === "all" ? accountingPeriodLabel || "выбранные месяцы" : formatPeriod(period).toLocaleLowerCase("ru")}: {formatMoney(workspace.summary.historicalReceivedMinor)}. Не входят в текущие поступления.</span>}</div><div><span>Требует распределения</span><strong>{paymentsKnown ? formatMoney(requiresAllocation) : "Нет данных"}</strong><span className="business-cash-periods">За все периоды</span></div><div><span>Аванс</span><strong>{paymentsKnown ? formatMoney(workspace.summary.advanceMinor) : "Нет данных"}</strong><span className="business-cash-periods">За все периоды</span></div></div>}
         <div aria-busy={loading}>
           {view === "payers" && <CounterpartyLedger key={scope} rows={rows.payers.slice(offset, offset + PAGE_SIZE)} previousPeriod={workspace.previousPeriod} refreshKey={revision} refreshing={loading} onChanged={reload} onOpen={id => changeScope({ payer: id, view: "invoices", period: "all" })} />}
-          {view === "invoices" && <InvoiceLedger rows={rows.invoices.slice(offset, offset + PAGE_SIZE)} counterparties={workspace.counterparties} onOpen={id => setDetailInvoice(workspace.invoices.find(item => item.id === id) ?? null)} />}
+          {view === "invoices" && <InvoiceLedger rows={rows.invoices.slice(offset, offset + PAGE_SIZE)} counterparties={workspace.counterparties} groupNames={groupNames} emptyText={pendingOnly ? "По выбранным условиям нет неоплаченных счетов без отметки об отправке." : undefined} onOpen={id => setDetailInvoice(workspace.invoices.find(item => item.id === id) ?? null)} />}
           {view === "payments" && <PaymentLedger rows={rows.payments.slice(offset, offset + PAGE_SIZE)} invoices={workspace.invoices} onOpen={id => setDetailPayment(workspace.payments.find(item => item.id === id) ?? null)} />}
         </div>
         <div className="business-register__footer"><span>{selectedRows.length ? `${offset + 1}–${Math.min(offset + PAGE_SIZE, selectedRows.length)} из ${selectedRows.length}` : "Нет записей"}</span>{selectedRows.length > PAGE_SIZE && <Pagination size="small" pageSize={PAGE_SIZE} current={currentPage} total={selectedRows.length} showSizeChanger={false} onChange={setPage} />}</div>

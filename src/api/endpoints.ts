@@ -19,6 +19,7 @@ export const apiEndpoints = {
   admin: {
     business: "/api/admin/business/",
     businessInvoices: "/api/admin/business/invoices",
+    businessInvoiceNotification: (id: string) => `/api/admin/business/invoices/${encodeURIComponent(id)}/notification`,
     businessReconciliation: "/api/admin/business/reconciliation",
     businessCounterpartyStatus: (id: string) => `/api/admin/business/counterparties/${encodeURIComponent(id)}/status`,
     businessFile: (id: string) => `/api/admin/business/files/${encodeURIComponent(id)}`,
