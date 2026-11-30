@@ -34,7 +34,6 @@ export default function BusinessPage() {
   const [invoiceStatus, setInvoiceStatus] = useState<InvoiceStatus | "all">("all");
   const pendingOnly = params.get("notify") === "pending";
   const paymentStatus = pendingOnly && invoiceStatus === "paid" ? "all" : invoiceStatus;
-  const [includeArchive, setIncludeArchive] = useState(false);
   const [page, setPage] = useState(1);
   const [revision, setRevision] = useState(0);
   const [error, setError] = useState("");
@@ -90,10 +89,10 @@ export default function BusinessPage() {
       payers: allPayers.filter(item => "members" in item
         ? matches(`${item.name} ${item.email}`) || item.members.some(member => matches(`${member.name} ${member.inn}`))
         : matches(`${item.name} ${item.inn}`)),
-      invoices: workspace.invoices.filter(item => (includeArchive || item.isCurrent) && (!pendingOnly || needsInvoiceNotification(item)) && (paymentStatus === "all" || item.status === paymentStatus) && matches(`${item.number} ${item.basis} ${names.get(item.counterpartyId) ?? ""}`)).sort((a, b) => b.period.localeCompare(a.period) || Number(b.isCurrent) - Number(a.isCurrent) || b.number.localeCompare(a.number, "ru", { numeric: true })),
+      invoices: workspace.invoices.filter(item => item.isCurrent && (!pendingOnly || needsInvoiceNotification(item)) && (paymentStatus === "all" || item.status === paymentStatus) && matches(`${item.number} ${item.basis} ${names.get(item.counterpartyId) ?? ""}`)).sort((a, b) => b.period.localeCompare(a.period) || b.number.localeCompare(a.number, "ru", { numeric: true })),
       payments: workspace.payments.filter(item => matches(`${item.counterpartyName} ${item.payerInn} ${item.description} ${names.get(item.counterpartyId) ?? ""}`)).sort((a, b) => b.date.localeCompare(a.date)),
     };
-  }, [workspace, allPayers, groupNames, query, includeArchive, pendingOnly, paymentStatus]);
+  }, [workspace, allPayers, groupNames, query, pendingOnly, paymentStatus]);
   const selectedRows = rows[view];
   const currentPage = Math.min(page, Math.max(1, Math.ceil(selectedRows.length / PAGE_SIZE)));
   const offset = (currentPage - 1) * PAGE_SIZE;
@@ -108,7 +107,7 @@ export default function BusinessPage() {
     setParams(next); setPage(1);
   }
   function created(invoice: BusinessInvoiceView) {
-    setCreateOpen(false); setIncludeArchive(false); setInvoiceStatus("all");
+    setCreateOpen(false); setInvoiceStatus("all");
     changeScope({ period: invoice.period, view: "invoices", payer: counterpartyId ? group?.id ?? invoice.counterpartyId : null, notify: null });
     reload(); setDetailInvoice(invoice);
     messageApi.success(invoice.providerState === "unknown" ? "Запрос сохранён. Создание в банке требует проверки." : `Счёт № ${invoice.number} создан`);
@@ -143,7 +142,6 @@ export default function BusinessPage() {
         {view === "invoices" && <div className="business-register__filters">
           <Select aria-label="Статус оплаты" value={paymentStatus} onChange={value => { setInvoiceStatus(value); setPage(1); }} options={[{ value: "all", label: "Все статусы оплаты" }, ...(["paid", "partial", "unmatched", "unreviewed"] as InvoiceStatus[]).filter(value => !pendingOnly || value !== "paid").map(value => ({ value, label: invoiceStatusLabels[value] }))]} />
           <label className="business-switch-label"><Switch size="small" aria-label="Осталось уведомить" checked={pendingOnly} onChange={togglePending} />Осталось уведомить · {pendingCount}</label>
-          <label className="business-switch-label"><Switch size="small" disabled={pendingOnly} checked={includeArchive && !pendingOnly} onChange={value => { setIncludeArchive(value); setPage(1); }} />Архивные версии</label>
         </div>}
         {view === "payments" && <div className="business-payments-summary"><div><span>{period === "all" ? "Поступило за месяцы учёта" : "Поступило за выбранный период"}</span><strong>{paymentsKnown ? formatMoney(workspace.summary.receivedMinor) : "Нет данных"}</strong><span className="business-cash-periods">{period === "all" ? accountingPeriodLabel || "Месяцы учёта пока не заданы" : formatPeriod(period)}</span>{workspace.summary.historicalReceivedMinor > 0 && <span className="business-cash-history">Поступления до начала учёта за {period === "all" ? accountingPeriodLabel || "выбранные месяцы" : formatPeriod(period).toLocaleLowerCase("ru")}: {formatMoney(workspace.summary.historicalReceivedMinor)}. Не входят в текущие поступления.</span>}</div><div><span>Требует распределения</span><strong>{paymentsKnown ? formatMoney(requiresAllocation) : "Нет данных"}</strong><span className="business-cash-periods">За все периоды</span></div><div><span>Аванс</span><strong>{paymentsKnown ? formatMoney(workspace.summary.advanceMinor) : "Нет данных"}</strong><span className="business-cash-periods">За все периоды</span></div></div>}
         <div aria-busy={loading}>

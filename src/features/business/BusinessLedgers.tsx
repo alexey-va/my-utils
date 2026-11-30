@@ -26,9 +26,9 @@ export function InvoiceLedger({ rows, counterparties, groupNames, emptyText, onO
     <div className="business-ledger__head business-invoice-grid" role="row"><span role="columnheader">Счёт / плательщик</span><span role="columnheader">Период</span><span role="columnheader">Оплата</span><span role="columnheader">Сумма</span><span role="columnheader">Документы</span></div>
     {rows.map(row => {
       const quickFiles = ["invoice", "act"].flatMap(kind => { const file = row.documents.find(document => document.kind === kind && document.mimeType === "application/pdf") ?? row.documents.find(document => document.kind === kind); return file ? [file] : []; });
-      return <div className={`business-invoice-grid business-ledger__row${row.isCurrent ? "" : " business-ledger__row--archived"}`} role="row" key={row.id}>
+      return <div className="business-invoice-grid business-ledger__row" role="row" key={row.id}>
         <div className="business-invoice-name" role="cell"><FileTextOutlined aria-hidden="true" /><div><button className="business-text-button business-payer-title" onClick={() => onOpen(row.id)}>Счёт № {row.number}</button><span className="business-cell-note">{groupNames?.get(row.counterpartyId) ?? names.get(row.counterpartyId) ?? "Плательщик"}</span>
-          {(row.isCurrent || row.notification) && <span className="business-cell-note business-invoice-delivery"><MailOutlined aria-hidden="true" />{row.notification ? `Отправлен ${formatDate(row.notification.sentAt)} · ${notificationChannelLabels[row.notification.channel]}` : "Нет отметки об отправке"}</span>}
+          <span className="business-cell-note business-invoice-delivery"><MailOutlined aria-hidden="true" />{row.notification ? `Отправлен ${formatDate(row.notification.sentAt)} · ${notificationChannelLabels[row.notification.channel]}` : "Нет отметки об отправке"}</span>
         </div></div>
         <div role="cell" className="business-invoice-period"><span className="business-mobile-label">Период</span>{formatInvoicePeriod(row)}<span className="business-cell-note">от {formatDate(row.issueDate)}</span></div>
         <div role="cell" className="business-invoice-status"><InvoiceStatusLabel status={row.status} />{row.providerState === "unknown" && <span className="business-cell-note">Создание в банке требует проверки</span>}</div>

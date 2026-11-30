@@ -178,9 +178,7 @@
 .business-invoice-period { font-size: 12px; }
 .business-quick-files { display: flex; justify-content: flex-end; align-items: center; gap: 1px; flex-wrap: wrap; }
 .business-quick-files .ant-btn { font-size: 11px; padding-inline: 6px; }
-.business-ledger__row--archived { background: var(--linear-surface-0); }
 .business-ledger__row--historical { background: var(--linear-surface-0); }
-.business-ledger__row--archived .business-payer-title { color: var(--linear-ink-muted); }
 .business-payment-grid { display: grid; grid-template-columns: minmax(240px, 1.7fr) minmax(90px, 0.65fr) minmax(115px, 0.8fr) minmax(135px, 0.85fr) 32px; align-items: center; gap: 16px; font-size: 13px; }
 .business-payment-purpose { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 60ch; }
 .business-payment-classification { display: inline-block; color: var(--linear-ink-muted); font-size: 12px; line-height: 1.6; max-width: 190px; }

@@ -17,16 +17,20 @@ afterEach(() => { cleanup(); vi.clearAllMocks(); });
 function page(path = "/business?period=2026-10") { return render(<MemoryRouter initialEntries={[path]}><BusinessPage /></MemoryRouter>); }
 
 describe("Business workspace", () => {
-  it("shows a cumulative archive's full service range in the ledger and invoice details", async () => {
+  it("shows the full service range on current invoices and in archived invoice details", async () => {
     const data = businessTestWorkspace();
-    const archive = { ...data.invoices[1], period: "2030-02", periodStart: "2030-02-01", periodEnd: "2030-08-31" };
+    const serviceRange = { period: "2030-02", periodStart: "2030-02-01", periodEnd: "2030-08-31" };
+    const archive = { ...data.invoices[1], ...serviceRange, notification: { channel: "whatsapp" as const, recipient: "Тестовый контакт", sentAt: "2030-02-08T12:00:00Z" } };
     data.invoices[1] = archive;
     api.fetch.mockResolvedValue(data);
-    render(<InvoiceLedger rows={[archive]} counterparties={data.counterparties} onOpen={vi.fn()} />);
+    render(<InvoiceLedger rows={[{ ...data.invoices[0], ...serviceRange }]} counterparties={data.counterparties} onOpen={vi.fn()} />);
     expect(within(screen.getByRole("table", { name: "Счета и акты" })).getByText("01.02.2030 — 31.08.2030")).toBeInTheDocument();
     await act(async () => { render(<InvoiceDetailDrawer invoice={archive} onClose={vi.fn()} onChanged={vi.fn()} />); });
     expect(within(screen.getByRole("dialog")).getByText("01.02.2030 — 31.08.2030")).toBeInTheDocument();
     expect(screen.queryByText("Февраль 2030")).not.toBeInTheDocument();
+    const delivery = within(screen.getByRole("region", { name: "Отправка счёта" }));
+    expect(delivery.getByText(/WhatsApp/)).toBeInTheDocument();
+    expect(delivery.queryByRole("button")).not.toBeInTheDocument();
   });
   it("opens the combined September and October balance without redirecting to a single month", async () => {
     const data = businessTestWorkspace();
@@ -76,8 +80,7 @@ describe("Business workspace", () => {
     fireEvent.click(screen.getByRole("button", { name: /Счета и акты/ }));
     expect(await screen.findByRole("button", { name: "Счёт № 101" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Счёт № 100" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("switch", { name: "Архивные версии" }));
-    expect(screen.getByRole("button", { name: "Счёт № 100" })).toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: "Архивные версии" })).not.toBeInTheDocument();
   }, 15_000);
   it("opens payer history across all periods and keeps complete payer metadata", async () => {
     page();

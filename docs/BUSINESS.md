@@ -27,7 +27,9 @@ An invoice created from a group requires choosing the legal payer first.
 - Money is integer kopecks. Decimal strings are parsed with exact arithmetic;
   displayed line totals are previews and the server returns authoritative totals.
 - Only current invoices contribute to charges. An act accompanies an invoice
-  and does not create another receivable. Archived versions stay downloadable.
+  and does not create another receivable. The invoice register lists current
+  versions only. Older documents are downloadable in the current invoice’s
+  version history.
 - Paid totals represent allocations to the selected invoice period. Incoming
   totals represent payment posting dates and are displayed separately. In the
   all-period view, cash totals cover the calendars in `accountingPeriods`, not

@@ -16,14 +16,14 @@ const group = { id: "group:example", name: "Учебная группа", email:
 const queuePath = `/business?view=invoices&notify=pending&payer=${encodeURIComponent(group.id)}`;
 function queue() { render(<MemoryRouter initialEntries={[queuePath]}><BusinessPage /></MemoryRouter>); }
 
-it("filters current outstanding invoices without a recorded send and keeps archive marks read-only", async () => {
+it("keeps archived invoices out of both lists and makes their files available from current invoice history", async () => {
   const data = businessTestWorkspace();
   data.tenantGroups = [group];
   data.counterparties[0].inactive = true;
   const [open, archive] = data.invoices;
   data.invoices = [open, { ...open, id: "partial", number: "102", status: "partial", outstandingMinor: 100 },
     { ...open, id: "paid", number: "103", status: "paid", outstandingMinor: 0 }, { ...open, id: "sent", number: "104", notification: sent },
-    { ...archive, notification: { ...sent, channel: "whatsapp", recipient: "Тестовый контакт" } }];
+    { ...archive, documents: [{ ...open.documents[0], id: "archive-file", filename: "previous-invoice.pdf" }] }];
   api.fetch.mockResolvedValue(data);
   queue();
   const ledger = within(await screen.findByRole("table", { name: "Счета и акты" }));
@@ -38,17 +38,17 @@ it("filters current outstanding invoices without a recorded send and keeps archi
   fireEvent.change(search, { target: { value: "" } });
   expect(ledger.getAllByText("Нет отметки об отправке")).toHaveLength(2);
   expect(screen.getByRole("switch", { name: "Осталось уведомить" })).toBeChecked();
-  expect(screen.getByRole("switch", { name: "Архивные версии" })).toBeDisabled();
+  expect(screen.queryByRole("switch", { name: "Архивные версии" })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("switch", { name: "Осталось уведомить" }));
   expect(ledger.getByText("Отправлен 08.02.2030 · Email")).toBeInTheDocument();
   expect(ledger.getByRole("button", { name: "Счёт № 103" })).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("switch", { name: "Архивные версии" }));
-  fireEvent.click(ledger.getByRole("button", { name: "Счёт № 100" }));
-  const section = within(await screen.findByRole("region", { name: "Отправка счёта" }));
-  expect(await within(screen.getByRole("dialog")).findByText(data.counterparties[0].name)).toBeInTheDocument();
-  expect(section.getByText(/WhatsApp/)).toBeInTheDocument();
-  expect(section.getByText(/Тестовый контакт/)).toBeInTheDocument();
-  expect(section.queryByRole("button")).not.toBeInTheDocument();
+  expect(ledger.queryByRole("button", { name: "Счёт № 100" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("switch", { name: "Архивные версии" })).not.toBeInTheDocument();
+  fireEvent.click(ledger.getByRole("button", { name: "Счёт № 101" }));
+  const detail = within(await screen.findByRole("dialog"));
+  expect(await detail.findByText(data.counterparties[0].name)).toBeInTheDocument();
+  expect(detail.getByRole("heading", { name: "История версий" })).toBeInTheDocument();
+  expect(detail.getByRole("button", { name: "Скачать previous-invoice.pdf" })).toBeInTheDocument();
 }, 20_000);
 
 it("uses the group email, retains a rejected edit and refreshes the remaining list after save and clear", async () => {
