@@ -95,15 +95,17 @@
   .business-payer-grid { grid-template-columns: minmax(190px, 1.4fr) repeat(4, minmax(100px, 0.8fr)) 24px; column-gap: 12px; }
 }
 @media (max-width: 850px) {
-  .business-context-bar { align-items: flex-start; }
-  .business-summary { grid-template-columns: 1fr 1fr; row-gap: 22px; margin-top: 26px; }
-  .business-metric { padding: 0 0 0 18px; gap: 8px; }
+  .business-context-bar { align-items: flex-start; flex-wrap: wrap; gap: 6px 8px; }
+  .business-period-control { flex: 1 1 145px; min-width: 0; }
+  .business-context-bar .ant-select { width: min(100%, 190px); min-width: 0; }
+  .business-summary { grid-template-columns: 1fr 1fr; row-gap: 16px; margin: 16px 0 20px; }
+  .business-metric { padding: 0 0 0 14px; gap: 6px; }
   .business-metric:nth-child(odd) { padding-left: 0; border-left: 0; }
   .business-metric__value { font-size: 23px; }
   .business-metric__value--unknown { font-size: 21px; }
   .business-metric__caption { align-items: flex-start; font-size: 11px; }
   .business-metric__caption .anticon { margin-top: 4px; }
-  .business-metric__label { font-size: 12px; min-height: 36px; }
+  .business-metric__label { font-size: 12px; min-height: 30px; }
   .business-bank-strip { display: grid; grid-template-columns: 24px minmax(0, 1fr); padding: 17px; align-items: start; gap: 12px; }
   .business-bank-strip .ant-btn { grid-column: 2; justify-self: start; }
   .business-register__top { align-items: stretch; flex-direction: column; padding: 20px 18px; gap: 16px; }

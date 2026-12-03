@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { apiRequest } from "../../api/client";
-import { storeSession } from "../../auth/session";
+import { clearSession, storeSession } from "../../auth/session";
 import { allocateBusinessPayment, clearInvoiceNotification, connectBusinessBank, createBusinessInvoice, disconnectBusinessBank, downloadBusinessReconciliation, fetchBusinessWorkspace, reverseBusinessAllocation, setBusinessCounterpartyStatus, setInvoiceNotification, syncBusinessBank } from "./api";
 
-afterEach(() => { vi.unstubAllGlobals(); localStorage.clear(); });
+afterEach(() => { vi.unstubAllGlobals(); clearSession(); localStorage.clear(); });
 const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
 
 describe("Business API boundary", () => {

@@ -27,10 +27,7 @@ export default function AccountPage() {
   }
 
   return (
-    <PageLayout
-      title="Account"
-      subtitle="Change your username, email or password. Existing sessions are revoked after saving."
-    >
+    <PageLayout title="Account">
       <AppPanel className="auth-panel auth-panel--account">
         <div className="auth-panel__identity">
           <div>
@@ -139,6 +136,7 @@ export default function AccountPage() {
             <Input.Password autoComplete="new-password" size="large" />
           </Form.Item>
           {error ? <Alert type="error" showIcon message={error} className="auth-panel__alert" /> : null}
+          <Typography.Paragraph type="secondary">Saving signs out your other sessions.</Typography.Paragraph>
           <Button type="primary" htmlType="submit" loading={pending} size="large" block>
             Save account
           </Button>

@@ -1,72 +1,52 @@
 import type { AuthUser } from "../api/types";
 
-export const AUTH_TOKEN_KEY = "token";
-export const AUTH_USER_KEY = "user";
-
+let session: { user: AuthUser | null; token: string | null } = { user: null, token: null };
 const sessionListeners = new Set<() => void>();
+const signOutChannel = typeof window.BroadcastChannel === "function"
+  ? new BroadcastChannel("my-utils-sign-out")
+  : null;
 
-function notifySessionListeners(): void {
-  sessionListeners.forEach((listener) => listener());
-}
+signOutChannel?.addEventListener("message", () => clearSession());
 
-export function getStoredUserSnapshot(): string | null {
-  return localStorage.getItem(AUTH_USER_KEY);
+export function getSessionSnapshot() {
+  return session;
 }
 
 export function subscribeToSession(listener: () => void): () => void {
-  const handleStorage = (event: StorageEvent) => {
-    if (event.key === AUTH_USER_KEY || event.key === AUTH_TOKEN_KEY || event.key === null) {
-      listener();
-    }
-  };
-
   sessionListeners.add(listener);
-  window.addEventListener("storage", handleStorage);
-
   return () => {
     sessionListeners.delete(listener);
-    window.removeEventListener("storage", handleStorage);
   };
 }
 
 export function isLoggedIn(): boolean {
-  return Boolean(localStorage.getItem(AUTH_TOKEN_KEY));
+  return session.token !== null;
 }
 
-export function readStoredUser(raw = getStoredUserSnapshot()): AuthUser | null {
-  if (!raw) {
-    return null;
-  }
-  try {
-    const parsed = JSON.parse(raw) as Partial<AuthUser>;
-    if (
-      typeof parsed.id !== "string" ||
-      typeof parsed.username !== "string" ||
-      typeof parsed.email !== "string" ||
-      (parsed.role !== "USER" && parsed.role !== "ADMIN")
-    ) {
-      return null;
-    }
-    return {
-      id: parsed.id,
-      username: parsed.username,
-      email: parsed.email,
-      role: parsed.role,
-      mustChangePassword: parsed.mustChangePassword === true,
-    };
-  } catch {
-    return null;
-  }
+export function readStoredUser(): AuthUser | null {
+  return session.user;
 }
 
 export function storeSession(user: AuthUser, token: string): void {
-  localStorage.setItem(AUTH_TOKEN_KEY, token);
-  localStorage.setItem(AUTH_USER_KEY, JSON.stringify(user));
-  notifySessionListeners();
+  session = { user, token };
+  sessionListeners.forEach((listener) => listener());
 }
 
 export function clearSession(): void {
-  localStorage.removeItem(AUTH_TOKEN_KEY);
-  localStorage.removeItem(AUTH_USER_KEY);
-  notifySessionListeners();
+  session = { user: null, token: null };
+  sessionListeners.forEach((listener) => listener());
+}
+
+export function clearSessionAcrossTabs(): void {
+  clearSession();
+  signOutChannel?.postMessage(null);
+}
+
+export function removeLegacySession(): void {
+  try {
+    localStorage.removeItem("token");
+    localStorage.removeItem("user");
+  } catch {
+    // Cookie-based recovery still works when script storage is unavailable.
+  }
 }

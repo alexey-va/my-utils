@@ -1,28 +1,34 @@
-import { useLogout, useGetIdentity } from "@refinedev/core";
-import { Button, Typography } from "antd";
+import { RightOutlined } from "@ant-design/icons";
+import { useGetIdentity } from "@refinedev/core";
+import { Button } from "antd";
+import { Link } from "react-router-dom";
+import { featureCatalog } from "../../config/featureCatalog";
 import PageLayout from "../../shared/components/PageLayout";
-import AppPanel from "../../shared/components/AppPanel";
+import { useConfirmLogout } from "../../shared/hooks/useConfirmLogout";
 
 export default function Admin() {
   const { data: me } = useGetIdentity();
-  const { mutate: logout } = useLogout();
+  const logout = useConfirmLogout();
 
   return (
     <PageLayout
       title="Admin panel"
-      subtitle="Account and workspace settings"
       actions={
         <>
           {me?.email ? <span className="app-page__user">{me.email}</span> : null}
-          <Button onClick={() => logout()}>Logout</Button>
+          <Button onClick={logout}>Logout</Button>
         </>
       }
     >
-      <AppPanel>
-        <Typography.Paragraph className="app-panel__text">
-          Welcome. Add your tools here.
-        </Typography.Paragraph>
-      </AppPanel>
+      <nav className="admin-tools" aria-label="Workspace tools">
+        {featureCatalog.filter((feature) => feature.id !== "dashboard").map((feature) => (
+          <Link key={feature.id} to={feature.path} aria-label={feature.label}>
+            {feature.icon}
+            {feature.label}
+            <RightOutlined aria-hidden />
+          </Link>
+        ))}
+      </nav>
     </PageLayout>
   );
 }

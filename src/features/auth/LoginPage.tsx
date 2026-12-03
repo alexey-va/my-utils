@@ -1,9 +1,9 @@
-import { useGetIdentity, useLogin } from "@refinedev/core";
-import { Alert, Button, Divider, Form, Input, Typography } from "antd";
+import { useLogin } from "@refinedev/core";
+import { Alert, Button, Form, Input } from "antd";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import PageLayout from "../../shared/components/PageLayout";
 import AppPanel from "../../shared/components/AppPanel";
-import type { AuthUser } from "../../api/types";
+import { useStoredUser } from "../../auth/useStoredUser";
 import {
   LOGIN_REDIRECT_QUERY,
   PATH_ACCOUNT,
@@ -16,7 +16,7 @@ export default function Login() {
   const [searchParams] = useSearchParams();
   const rawTo = searchParams.get(LOGIN_REDIRECT_QUERY);
   const redirectTo = rawTo || PATH_ADMIN;
-  const { data: identity } = useGetIdentity<AuthUser>();
+  const identity = useStoredUser();
   const { mutate: login, isPending, error, isError } = useLogin();
 
   if (identity) {
@@ -24,7 +24,7 @@ export default function Login() {
   }
 
   return (
-    <PageLayout title="Sign in" subtitle="Workout stays open to guests. Admin tools require an administrator account.">
+    <PageLayout title="Sign in">
       <AppPanel className="auth-panel">
         <Form
           layout="vertical"
@@ -51,13 +51,10 @@ export default function Login() {
             Sign in
           </Button>
         </Form>
-        <Divider plain>or</Divider>
-        <Button block size="large">
+        <nav className="auth-panel__links" aria-label="Sign-in options">
           <Link to={PATH_REGISTER}>Create an account</Link>
-        </Button>
-        <Typography.Text type="secondary" className="auth-panel__guest">
-          <Link to={PATH_HOME}>Continue without signing in</Link>
-        </Typography.Text>
+          <Link to={PATH_HOME}>Continue as guest</Link>
+        </nav>
       </AppPanel>
     </PageLayout>
   );

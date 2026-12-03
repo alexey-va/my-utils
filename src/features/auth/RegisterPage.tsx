@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Alert, Button, Divider, Form, Input, Typography } from "antd";
+import { Alert, Button, Form, Input } from "antd";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { apiClient, ApiError } from "../../api";
 import { apiEndpoints } from "../../api/endpoints";
@@ -26,10 +26,7 @@ export default function RegisterPage() {
   }
 
   return (
-    <PageLayout
-      title="Create account"
-      subtitle="Registration creates a regular account. Workout remains available without signing in."
-    >
+    <PageLayout title="Create account">
       <AppPanel className="auth-panel">
         <Form<RegisterValues>
           layout="vertical"
@@ -106,10 +103,9 @@ export default function RegisterPage() {
             Create account
           </Button>
         </Form>
-        <Divider />
-        <Typography.Text type="secondary" className="auth-panel__guest">
-          Already registered? <Link to={PATH_LOGIN}>Sign in</Link>
-        </Typography.Text>
+        <nav className="auth-panel__links" aria-label="Account options">
+          <Link to={PATH_LOGIN}>Sign in</Link>
+        </nav>
       </AppPanel>
     </PageLayout>
   );

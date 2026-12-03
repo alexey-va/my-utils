@@ -18,7 +18,6 @@ type Props = {
   loading?: boolean;
   selectRef?: Ref<RefSelectProps>;
   onSelect: (exerciseId: string) => void;
-  onLogSession: () => void;
   onAddExercise: () => void;
   onEditExercise: () => void;
   onExportCsv: () => void;
@@ -33,7 +32,6 @@ export default function WorkoutExerciseBar({
   loading,
   selectRef,
   onSelect,
-  onLogSession,
   onAddExercise,
   onEditExercise,
   onExportCsv,
@@ -64,17 +62,6 @@ export default function WorkoutExerciseBar({
       />
       <Space wrap size="small" className="workout-toolbar__actions">
         <Button
-          type="primary"
-          icon={<PlusOutlined />}
-          disabled={!selectedExerciseId}
-          onClick={onLogSession}
-        >
-          {t("toolbar.logSession")}
-        </Button>
-        <Button icon={<PlusOutlined />} onClick={onAddExercise}>
-          {t("toolbar.addExercise")}
-        </Button>
-        <Button
           icon={
             showAllExercises ? <UnorderedListOutlined /> : <AppstoreOutlined />
           }
@@ -86,6 +73,12 @@ export default function WorkoutExerciseBar({
         <Dropdown
           menu={{
             items: [
+              {
+                key: "add",
+                label: t("toolbar.addExercise"),
+                icon: <PlusOutlined />,
+                onClick: onAddExercise,
+              },
               {
                 key: "edit",
                 label: t("toolbar.editExercise"),

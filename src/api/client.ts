@@ -1,7 +1,6 @@
 import {
-  AUTH_TOKEN_KEY,
   clearSession,
-  isLoggedIn,
+  getSessionSnapshot,
   storeSession,
 } from "../auth/session";
 import { ApiError } from "./errors";
@@ -33,27 +32,40 @@ export function buildApiUrl(path: string): string {
 type RefreshResult = "refreshed" | "expired" | "unavailable";
 
 let refreshPromise: Promise<RefreshResult> | null = null;
+let cookieMutation: Promise<void> | null = null;
 
-async function refreshSession(): Promise<RefreshResult> {
-  if (!isLoggedIn()) {
-    return "expired";
-  }
+const cookieMutationPaths = new Set<string>([
+  apiEndpoints.auth.login,
+  apiEndpoints.auth.register,
+  apiEndpoints.auth.logout,
+  apiEndpoints.auth.credentials,
+]);
+
+export function refreshSession(): Promise<RefreshResult> {
+  return cookieMutation ? Promise.resolve("unavailable") : refreshAccessToken();
+}
+
+function refreshAccessToken(): Promise<RefreshResult> {
   if (!refreshPromise) {
+    const session = getSessionSnapshot();
     refreshPromise = (async () => {
       try {
         const response = await fetch(buildApiUrl(apiEndpoints.auth.refresh), {
           method: "POST",
           credentials: "include",
+          cache: "no-store",
+          signal: AbortSignal.timeout(10_000),
         });
-        if (response.status === 401 || response.status === 403) {
+        const refreshed = response.ok ? (await response.json()) as LoginResponse : null;
+        const currentSession = getSessionSnapshot();
+        if (currentSession !== session) {
+          return currentSession.token ? "refreshed" : "expired";
+        }
+        if (response.status === 401) {
           clearSession();
           return "expired";
         }
-        if (!response.ok) {
-          return "unavailable";
-        }
-        const refreshed = (await response.json()) as LoginResponse;
-        if (!refreshed.token || !refreshed.user) {
+        if (!refreshed?.token || !refreshed.user) {
           return "unavailable";
         }
         storeSession(refreshed.user, refreshed.token);
@@ -84,15 +96,15 @@ async function performRequest(
     headers.set("Content-Type", "application/json");
   }
 
-  const accessToken = skipAuth ? null : localStorage.getItem(AUTH_TOKEN_KEY);
-  const auth = accessToken ? { Authorization: `Bearer ${accessToken}` } : {};
-  for (const [key, value] of Object.entries(auth)) {
-    headers.set(key, value);
+  const accessToken = skipAuth ? null : getSessionSnapshot().token;
+  if (accessToken) {
+    headers.set("Authorization", `Bearer ${accessToken}`);
   }
 
   const response = await fetch(buildApiUrl(path), {
     ...init,
     credentials: init.credentials ?? "include",
+    cache: accessToken || path.startsWith("/api/auth/") ? "no-store" : init.cache,
     headers,
     body: json !== undefined ? JSON.stringify(json) : initBody,
   });
@@ -104,20 +116,40 @@ async function performRequest(
  * Set `VITE_API_BASE_URL` in `.env` when the API is available.
  */
 export async function apiRequest<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
+  if (options.method !== "POST" || !cookieMutationPaths.has(path)) {
+    return request<T>(path, options);
+  }
+
+  // Set-Cookie is applied by the browser even when a stale response is ignored in JavaScript.
+  const mutation = Promise.all([cookieMutation, refreshPromise]).then(
+    () => request<T>(path, options, true),
+  );
+  const settled = mutation.then(() => undefined, () => undefined);
+  cookieMutation = settled;
+  try {
+    return await mutation;
+  } finally {
+    if (cookieMutation === settled) {
+      cookieMutation = null;
+    }
+  }
+}
+
+async function request<T>(
+  path: string,
+  options: ApiRequestOptions,
+  changesCookie = false,
+): Promise<T> {
   const { responseType, ...requestOptions } = options;
-  let performed = await performRequest(path, requestOptions);
-  let response = performed.response;
-  if (response.status === 401 && !options.skipAuth && isLoggedIn()) {
-    const currentToken = localStorage.getItem(AUTH_TOKEN_KEY);
-    const refreshResult = performed.accessToken && currentToken !== performed.accessToken
+  const { response: initialResponse, accessToken } = await performRequest(path, requestOptions);
+  let response = initialResponse;
+  const currentToken = getSessionSnapshot().token;
+  if (response.status === 401 && accessToken && currentToken) {
+    const refreshResult = currentToken !== accessToken
       ? "refreshed"
-      : await refreshSession();
+      : await (changesCookie ? refreshAccessToken() : refreshSession());
     if (refreshResult === "refreshed") {
-      performed = await performRequest(path, requestOptions);
-      response = performed.response;
-      if (response.status === 401) {
-        clearSession();
-      }
+      ({ response } = await performRequest(path, requestOptions));
     }
   }
 

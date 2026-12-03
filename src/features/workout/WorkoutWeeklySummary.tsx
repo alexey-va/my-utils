@@ -52,7 +52,7 @@ export default function WorkoutWeeklySummary({
           {loading ? "—" : formatNumber(summary.thisWeekVolume)}
           <small>{t("common.kg")}</small>
         </div>
-        <div className="workout-stat__caption">{t("overview.volumeHint")}</div>
+        <div className="workout-stat__caption workout-stat__hint">{t("overview.volumeHint")}</div>
       </article>
       <article className="workout-stat">
         <div className="workout-stat__top">
@@ -67,7 +67,7 @@ export default function WorkoutWeeklySummary({
           {loading ? "—" : signed(volumeDelta)}
           <small>{t("common.kg")}</small>
         </div>
-        <div className="workout-stat__caption">
+        <div className="workout-stat__caption workout-stat__hint">
           {t("overview.comparisonHint")}
         </div>
       </article>

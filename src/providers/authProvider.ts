@@ -2,7 +2,7 @@ import type { AuthProvider } from "@refinedev/core";
 import { apiClient, ApiError } from "../api";
 import { apiEndpoints } from "../api/endpoints";
 import type { LoginResponse } from "../api/types";
-import { clearSession, isLoggedIn, readStoredUser, storeSession } from "../auth/session";
+import { clearSessionAcrossTabs, isLoggedIn, readStoredUser, storeSession } from "../auth/session";
 import { PATH_ACCOUNT, PATH_HOME } from "../config/paths";
 
 export const authProvider: AuthProvider = {
@@ -42,10 +42,15 @@ export const authProvider: AuthProvider = {
       try {
         await apiClient.post(apiEndpoints.auth.logout);
       } catch {
-        // Clear local session even if API is unreachable
+        if (isLoggedIn()) {
+          return {
+            success: false,
+            error: { name: "Could not sign out", message: "Please try again." },
+          };
+        }
       }
     }
-    clearSession();
+    clearSessionAcrossTabs();
     return { success: true, redirectTo: PATH_HOME };
   },
   /** App shell is always reachable; use access control + RequireAuth for restricted routes. */

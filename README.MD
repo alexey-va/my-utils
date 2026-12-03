@@ -31,11 +31,13 @@ visible when no live connection is stored. Payment allocations and statement
 coverage are shown separately: an unknown payment state is never displayed as
 a confirmed unpaid debt. See [docs/BUSINESS.md](docs/BUSINESS.md).
 
-The browser keeps an access JWT and receives a same-origin HttpOnly refresh
-cookie at login. When a protected request gets `401`, the API client refreshes
-once and transparently retries the original request. A revoked or idle-expired
-refresh session clears local auth and redirects to the login page; temporary
-refresh outages do not discard the local session.
+Install My Utils from your browser's home screen or app installation menu.
+The app launches in its own window. A Secure, HttpOnly cookie restores sign-in
+on launch and renews the 30-day idle window. On iOS 17.2 and later, Safari
+copies the cookie from the site at installation. If the installed app has no
+cookie, sign in once inside it. Returning after a day also renews the session. The access JWT stays in memory. Protected
+requests refresh and retry once on an expired access token. A temporary outage
+preserves the session, while a revoked or idle-expired session returns to sign-in.
 
 Opening the public Workout page sends one best-effort, value-free `page_view`
 event to `/api/client-events`. The backend enriches it with the verified IP and

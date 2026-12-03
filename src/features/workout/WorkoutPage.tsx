@@ -279,7 +279,6 @@ function WorkoutPageContent() {
               year: "numeric",
             })}
           </span>
-          <WorkoutLanguageSwitch />
           <Button
             type="primary"
             icon={<PlusOutlined />}
@@ -339,6 +338,7 @@ function WorkoutPageContent() {
           <span className="workout-view-nav__count">
             {t("overview.exercises", { count: exercises.length })}
           </span>
+          <WorkoutLanguageSwitch />
         </div>
         {view === "overview" ? (
           <>
@@ -441,7 +441,6 @@ function WorkoutPageContent() {
               loading={loading}
               selectRef={exerciseSelectRef}
               onSelect={selectExercise}
-              onLogSession={openLogSession}
               onAddExercise={() => setExerciseModal(exerciseDraftNew())}
               onEditExercise={() => {
                 if (!selectedExerciseId || !selectedExercise) {
@@ -455,9 +454,6 @@ function WorkoutPageContent() {
               onToggleAllExercises={() => setShowAllExercises((open) => !open)}
             />
 
-            {showAllExercises ? (
-              <p className="workout-journal-hint">{t("overview.gridHint")}</p>
-            ) : null}
             {showAllExercises ? (
               <Suspense fallback={<InsightLoading wide />}>
                 <WorkoutGridTable

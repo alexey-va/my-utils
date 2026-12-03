@@ -1,16 +1,18 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  AUTH_TOKEN_KEY,
+  clearSession,
+  getSessionSnapshot,
   isLoggedIn,
   readStoredUser,
   storeSession,
 } from "../auth/session";
 import type { AuthUser } from "./types";
-import { apiRequest } from "./client";
+import { apiRequest, refreshSession } from "./client";
 import { ApiError } from "./errors";
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  clearSession();
   localStorage.clear();
 });
 
@@ -23,6 +25,24 @@ const admin: AuthUser = {
 };
 
 describe("apiRequest", () => {
+  it("lets a pending refresh apply its cookie before a new sign-in", async () => {
+    let finishRefresh!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => { finishRefresh = resolve; });
+    const fetch = vi.fn()
+      .mockReturnValueOnce(pending)
+      .mockResolvedValueOnce(Response.json({ token: "new-sign-in", user: admin }));
+    vi.stubGlobal("fetch", fetch);
+
+    const restore = refreshSession();
+    const login = apiRequest("/api/auth/login", { method: "POST", skipAuth: true });
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    finishRefresh(Response.json({ token: "refresh-token", user: admin }));
+    await expect(restore).resolves.toBe("refreshed");
+    await expect(login).resolves.toMatchObject({ token: "new-sign-in" });
+    expect(fetch.mock.calls.map(([path]) => path)).toEqual(["/api/auth/refresh", "/api/auth/login"]);
+  });
+
   it("uses the server JSON message and keeps the raw response", async () => {
     vi.stubGlobal(
       "fetch",
@@ -41,8 +61,8 @@ describe("apiRequest", () => {
     } satisfies Partial<ApiError>);
   });
 
-  it("attaches the stored bearer token unless auth is skipped", async () => {
-    localStorage.setItem(AUTH_TOKEN_KEY, "signed-token");
+  it("attaches the in-memory bearer token unless auth is skipped", async () => {
+    storeSession(admin, "signed-token");
     const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
     vi.stubGlobal("fetch", fetchMock);
 
@@ -83,7 +103,7 @@ describe("apiRequest", () => {
     const retryHeaders = fetchMock.mock.calls[2][1]?.headers as Headers;
     expect(retryHeaders.get("Authorization")).toBe("Bearer fresh-token");
     expect(readStoredUser()).toEqual(admin);
-    expect(localStorage.getItem(AUTH_TOKEN_KEY)).toBe("fresh-token");
+    expect(getSessionSnapshot().token).toBe("fresh-token");
   });
 
   it("shares one refresh across concurrent expired requests", async () => {
@@ -151,7 +171,7 @@ describe("apiRequest", () => {
 
     const first = apiRequest("/api/admin/settings");
     const late = apiRequest("/api/admin/agent-test-chats");
-    await vi.waitFor(() => expect(localStorage.getItem(AUTH_TOKEN_KEY)).toBe("fresh-token"));
+    await vi.waitFor(() => expect(getSessionSnapshot().token).toBe("fresh-token"));
     releaseLateResponse?.();
     await Promise.all([first, late]);
 
@@ -194,7 +214,7 @@ describe("apiRequest", () => {
     await expect(apiRequest("/api/admin/settings")).rejects.toMatchObject({ status: 401 });
 
     expect(isLoggedIn()).toBe(true);
-    expect(localStorage.getItem(AUTH_TOKEN_KEY)).toBe("expired-token");
+    expect(getSessionSnapshot().token).toBe("expired-token");
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });

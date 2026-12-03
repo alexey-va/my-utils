@@ -496,7 +496,7 @@ function WorkoutGridTable({
           <span className="workout-grid__legend-swatch workout-grid__cell--level-5" aria-hidden />
           <span className="workout-grid__legend-hint">{t("grid.lowHigh")}</span>
           <span className="workout-grid__legend-hint workout-grid__legend-interaction">
-            {t("grid.instructions")}
+            {t("grid.dragEdit")}
           </span>
         </div>
       </div>

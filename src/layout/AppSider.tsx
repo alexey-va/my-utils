@@ -70,15 +70,17 @@ export default function AppSider({
       trigger={null}
     >
       <div className="app-sider__inner">
-        <div className="app-sider__brand">
-          {expanded ? (
-            brand
-          ) : (
-            <Tooltip title={APP_NAME} placement="right">
-              <div className="app-sider__brand-hit">{brand}</div>
-            </Tooltip>
-          )}
-        </div>
+        {!mobile && (
+          <div className="app-sider__brand">
+            {expanded ? (
+              brand
+            ) : (
+              <Tooltip title={APP_NAME} placement="right">
+                <div className="app-sider__brand-hit">{brand}</div>
+              </Tooltip>
+            )}
+          </div>
+        )}
 
         <Menu
           className="app-sider__menu"
@@ -97,7 +99,10 @@ export default function AppSider({
               expanded={expanded}
               icon={<HomeOutlined />}
               label="В приложение"
-              onClick={() => navigate(PATH_HOME)}
+              onClick={() => {
+                navigate(PATH_HOME);
+                onNavigate?.();
+              }}
             />
           ) : null}
           {identity ? (
@@ -115,11 +120,11 @@ export default function AppSider({
             expanded={expanded}
             icon={identity ? <LogoutOutlined /> : <LoginOutlined />}
             label={identity ? signOutLabel : signInLabel}
-            onClick={() =>
-              identity
-                ? confirmLogout()
-                : (navigate(loginPathWithRedirect(PATH_HOME)), onNavigate?.())
-            }
+            onClick={() => {
+              if (identity) confirmLogout();
+              else navigate(loginPathWithRedirect(PATH_HOME));
+              onNavigate?.();
+            }}
           />
           {!mobile ? (
             <SiderFooterButton

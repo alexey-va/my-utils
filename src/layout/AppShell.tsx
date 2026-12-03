@@ -27,12 +27,16 @@ export default function AppShell({ children }: { children: ReactNode }) {
             type="text"
             icon={<MenuOutlined />}
             aria-label="Открыть навигацию"
+            aria-haspopup="dialog"
+            aria-expanded={menuOpen}
             onClick={() => setMenuOpen(true)}
           />
           <div className="workspace__breadcrumb">
             <span>My Utils</span>
-            <span aria-hidden>/</span>
-            <strong>{page?.label ?? "Аккаунт"}</strong>
+            <span className="workspace__location">
+              <span aria-hidden>/</span>
+              <strong>{page?.label ?? "Аккаунт"}</strong>
+            </span>
           </div>
           <div className="workspace__topbar-end">
             <ThemePicker />
@@ -43,6 +47,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
         </Layout.Content>
       </Layout>
       <Drawer
+        rootClassName="workspace-nav-drawer"
         title="Навигация"
         placement="left"
         width={280}

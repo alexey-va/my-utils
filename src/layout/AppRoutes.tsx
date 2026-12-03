@@ -1,6 +1,8 @@
-import { lazy, Suspense, type ComponentType } from "react";
+import { lazy, Suspense, useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { Routes, Route, Navigate } from "react-router-dom";
 import { Button, Flex, Result, Spin } from "antd";
+import { refreshSession } from "../api/client";
+import { isLoggedIn, removeLegacySession } from "../auth/session";
 import { appFeatures } from "../config/features";
 import { PATH_ACCOUNT, PATH_LOGIN, PATH_REGISTER } from "../config/paths";
 import AuthNotice from "./AuthNotice";
@@ -51,7 +53,82 @@ function FeatureRoute({
   return page;
 }
 
+const RESUME_REFRESH_INTERVAL = 24 * 60 * 60 * 1000;
+
 export default function AppRoutes() {
+  const [recovery, setRecovery] = useState<"pending" | "ready" | "unavailable">(
+    () => isLoggedIn() ? "ready" : "pending",
+  );
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    removeLegacySession();
+    let mounted = true;
+    let lastRefresh = Date.now();
+    let needsRecovery = !isLoggedIn();
+
+    function recover() {
+      if (!needsRecovery) {
+        return;
+      }
+      void refreshSession().then((result) => {
+        if (mounted) {
+          needsRecovery = result === "unavailable" && !isLoggedIn();
+          setRecovery(needsRecovery ? "unavailable" : "ready");
+        }
+      });
+    }
+
+    recover();
+
+    function refreshAfterResume() {
+      if (document.visibilityState !== "visible") {
+        return;
+      }
+      if (needsRecovery && !isLoggedIn()) {
+        recover();
+        return;
+      }
+      if (!isLoggedIn() || Date.now() - lastRefresh < RESUME_REFRESH_INTERVAL) {
+        return;
+      }
+      lastRefresh = Date.now();
+      void refreshSession().then((result) => {
+        if (result === "unavailable") {
+          lastRefresh = 0;
+        }
+      });
+    }
+
+    document.addEventListener("visibilitychange", refreshAfterResume);
+    window.addEventListener("online", refreshAfterResume);
+    return () => {
+      mounted = false;
+      document.removeEventListener("visibilitychange", refreshAfterResume);
+      window.removeEventListener("online", refreshAfterResume);
+    };
+  }, [attempt]);
+
+  function afterRecovery(page: ReactNode, allowManualEntry = false) {
+    if (recovery === "pending") {
+      return <RouteLoading />;
+    }
+    if (recovery === "unavailable" && !allowManualEntry) {
+      return (
+        <Flex gap="small" align="center" justify="center" wrap style={{ padding: 16 }}>
+          <span role="status">Could not restore your session.</span>
+          <Button onClick={() => {
+            setRecovery("pending");
+            setAttempt((value) => value + 1);
+          }}>
+            Retry
+          </Button>
+        </Flex>
+      );
+    }
+    return page;
+  }
+
   return (
     <>
       <AuthNotice />
@@ -60,31 +137,23 @@ export default function AppRoutes() {
           {appFeatures.map((feature) => {
             const { id, path, Page, requiresAuth, requiresAdmin, index, paths, aliases } = feature;
             const routePath = featureRoutePath(path);
+            const featurePage = (
+              <FeatureRoute Page={Page} requiresAuth={requiresAuth} requiresAdmin={requiresAdmin} />
+            );
+            const element = requiresAuth || requiresAdmin ? afterRecovery(featurePage) : featurePage;
 
             return (
               <Route key={id}>
                 {index ? (
                   <Route
                     index
-                    element={
-                      <FeatureRoute
-                        Page={Page}
-                        requiresAuth={requiresAuth}
-                        requiresAdmin={requiresAdmin}
-                      />
-                    }
+                    element={element}
                   />
                 ) : null}
                 {routePath ? (
                   <Route
                     path={routePath}
-                    element={
-                      <FeatureRoute
-                        Page={Page}
-                        requiresAuth={requiresAuth}
-                        requiresAdmin={requiresAdmin}
-                      />
-                    }
+                    element={element}
                   />
                 ) : null}
                 {paths?.map((additionalPath) => {
@@ -93,13 +162,7 @@ export default function AppRoutes() {
                     <Route
                       key={`${id}-${additionalPath}`}
                       path={additionalRoutePath}
-                      element={
-                        <FeatureRoute
-                          Page={Page}
-                          requiresAuth={requiresAuth}
-                          requiresAdmin={requiresAdmin}
-                        />
-                      }
+                      element={element}
                     />
                   ) : null;
                 })}
@@ -109,15 +172,15 @@ export default function AppRoutes() {
               </Route>
             );
           })}
-          <Route path={PATH_LOGIN.replace(/^\//, "")} element={<LoginPage />} />
-          <Route path={PATH_REGISTER.replace(/^\//, "")} element={<RegisterPage />} />
+          <Route path={PATH_LOGIN.replace(/^\//, "")} element={afterRecovery(<LoginPage />, true)} />
+          <Route path={PATH_REGISTER.replace(/^\//, "")} element={afterRecovery(<RegisterPage />, true)} />
           <Route
             path={PATH_ACCOUNT.replace(/^\//, "")}
-            element={
+            element={afterRecovery(
               <RequireAuth>
                 <AccountPage />
-              </RequireAuth>
-            }
+              </RequireAuth>,
+            )}
           />
           <Route
             path="*"

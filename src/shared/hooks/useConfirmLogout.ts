@@ -1,11 +1,21 @@
 import { useCallback } from "react";
+import { App } from "antd";
 import { useLogout, useTranslate, useWarnAboutChange } from "@refinedev/core";
 
 /** Logout with Refine unsaved-changes guard when enabled. */
 export function useConfirmLogout() {
   const { warnWhen, setWarnWhen } = useWarnAboutChange();
   const translate = useTranslate();
-  const { mutate: logout } = useLogout();
+  const { message } = App.useApp();
+  const { mutate: logout } = useLogout({
+    mutationOptions: {
+      onSettled: (result) => {
+        if (result && !result.success) {
+          void message.error("Could not sign out. Please try again.");
+        }
+      },
+    },
+  });
 
   return useCallback(() => {
     if (!warnWhen) {
