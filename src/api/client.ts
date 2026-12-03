@@ -14,8 +14,8 @@ export type ApiRequestOptions = RequestInit & {
   json?: unknown;
   /** Skip Authorization header even when a token exists. */
   skipAuth?: boolean;
-  /** Download a protected file through the same session refresh flow. */
-  responseType?: "blob";
+  /** Override decoding for a file or an empty successful response. */
+  responseType?: "blob" | "void";
 };
 
 export function buildApiUrl(path: string): string {
@@ -173,7 +173,7 @@ async function request<T>(
     );
   }
 
-  if (response.status === 204) {
+  if (response.status === 204 || responseType === "void") {
     return undefined as T;
   }
 

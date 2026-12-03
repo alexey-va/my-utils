@@ -4,6 +4,7 @@ import { apiEndpoints } from "../api/endpoints";
 import type { LoginResponse } from "../api/types";
 import { clearSessionAcrossTabs, isLoggedIn, readStoredUser, storeSession } from "../auth/session";
 import { PATH_ACCOUNT, PATH_HOME } from "../config/paths";
+import { unsubscribeBusinessPushOnLogout } from "../features/business/paymentPush";
 
 export const authProvider: AuthProvider = {
   login: async ({ login, password, redirectTo }) => {
@@ -40,7 +41,7 @@ export const authProvider: AuthProvider = {
   logout: async () => {
     if (isLoggedIn()) {
       try {
-        await apiClient.post(apiEndpoints.auth.logout);
+        await apiClient.post(apiEndpoints.auth.logout, undefined, { responseType: "void" });
       } catch {
         if (isLoggedIn()) {
           return {
@@ -50,6 +51,7 @@ export const authProvider: AuthProvider = {
         }
       }
     }
+    await unsubscribeBusinessPushOnLogout();
     clearSessionAcrossTabs();
     return { success: true, redirectTo: PATH_HOME };
   },

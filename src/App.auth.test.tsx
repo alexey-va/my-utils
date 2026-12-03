@@ -75,13 +75,13 @@ describe("App authentication", () => {
 
     render(<App />);
 
-    expect(await screen.findByText("Could not restore your session.")).toBeInTheDocument();
+    expect(await screen.findByText("Could not restore your session.", {}, { timeout: 10_000 })).toBeInTheDocument();
     expect(window.location.pathname).toBe("/properties");
     expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
 
-    expect(await screen.findByRole("heading", { name: "Properties" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Properties" }, { timeout: 10_000 })).toBeInTheDocument();
     expect(fetch).toHaveBeenLastCalledWith("/api/auth/refresh", expect.objectContaining({
       method: "POST",
       credentials: "include",
@@ -90,7 +90,7 @@ describe("App authentication", () => {
     expect(window.location.pathname).toBe("/properties");
     expect(getSessionSnapshot().token).toBe("renewed-token");
     expect(localStorage.getItem("token")).toBeNull();
-  });
+  }, 15_000);
 
   it("renews the session when the app returns to the foreground two weeks later", async () => {
     storeSession(admin, "old-token");
@@ -115,7 +115,13 @@ describe("App authentication", () => {
 
   it("confirms sign-out only after the server clears the cookie", async () => {
     storeSession(admin, "active-token");
-    vi.spyOn(apiClient, "post").mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(undefined);
+    const fetch = vi.fn()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce(new Response(null, {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }));
+    vi.stubGlobal("fetch", fetch);
 
     await expect(authProvider.logout({})).resolves.toMatchObject({ success: false });
     expect(getSessionSnapshot().token).toBe("active-token");

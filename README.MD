@@ -39,6 +39,10 @@ cookie, sign in once inside it. Returning after a day also renews the session. T
 requests refresh and retry once on an expired access token. A temporary outage
 preserves the session, while a revoked or idle-expired session returns to sign-in.
 
+For payment alerts, open Business and enable notifications in the Tochka row
+on the device receiving them. The notification shows the payer, payment amount,
+allocated invoices, and remaining balance after the next statement sync.
+
 Opening the public Workout page sends one best-effort, value-free `page_view`
 event to `/api/client-events`. The backend enriches it with the verified IP and
 browser headers for the `Workout Visitors` Grafana dashboard. A failed

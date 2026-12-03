@@ -26,6 +26,12 @@
 .business-bank-strip > div { flex: 1; min-width: 0; }
 .business-bank-strip strong { font-size: 14px; font-weight: 550; }
 .business-bank-strip p { margin: 5px 0 0; color: var(--linear-ink-muted); font-size: 12px; line-height: 1.7; max-width: 78ch; }
+.business-push { display: block; min-width: 0; max-width: 32ch; }
+.business-push__switch { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; color: var(--linear-ink-secondary); font-size: 13px; line-height: 1.4; cursor: pointer; }
+.business-push__switch .ant-switch { flex: none; }
+.business-push__hint { display: block; color: var(--linear-ink-muted); font-size: 12px; line-height: 1.6; }
+.business-push__retry { padding: 0; border: 0; background: none; color: var(--linear-link); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+@media (pointer: coarse) { .business-push__switch { min-height: 44px; } }
 .business-register.ant-card { border: 1px solid var(--linear-hairline); overflow: hidden; }
 .business-register.ant-card > .ant-card-body { padding: 0; }
 .business-register__top { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 24px; }
@@ -107,7 +113,9 @@
   .business-metric__caption .anticon { margin-top: 4px; }
   .business-metric__label { font-size: 12px; min-height: 30px; }
   .business-bank-strip { display: grid; grid-template-columns: 24px minmax(0, 1fr); padding: 17px; align-items: start; gap: 12px; }
+  .business-bank-strip:has(.business-push__switch) { row-gap: 4px; }
   .business-bank-strip .ant-btn { grid-column: 2; justify-self: start; }
+  .business-push { grid-column: 2; max-width: none; }
   .business-register__top { align-items: stretch; flex-direction: column; padding: 20px 18px; gap: 16px; }
   .business-register__top .ant-input-affix-wrapper { max-width: none; }
   .business-payer-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px 14px; }

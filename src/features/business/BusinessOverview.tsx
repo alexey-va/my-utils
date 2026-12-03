@@ -3,6 +3,7 @@ import { ArrowRightOutlined, BankOutlined, CheckCircleOutlined, ClockCircleOutli
 import { Button, Empty } from "antd";
 import { CounterpartyActivity } from "./CounterpartyActivity";
 import { CounterpartyHistory } from "./CounterpartyHistory";
+import PaymentPushControl from "./PaymentPushControl";
 import { formatDate, formatMoney, formatPeriod, invoiceStatusLabels } from "./format";
 import type { PayerRow, TenantGroupRow } from "./payerRows";
 import type { BusinessBank, BusinessCounterpartyView, BusinessSummary, InvoiceStatus } from "./types";
@@ -42,6 +43,7 @@ export function BusinessOverview({ summary, bank, onBank }: { summary: BusinessS
         <strong>{bank.connected ? "Точка подключена" : bank.lastSyncedAt ? "Выписки Точки загружены" : "Сверка с Точкой не подключена"}</strong>
         <p>{bank.error ? "Последняя синхронизация не завершилась. Проверьте подключение." : bank.lastSyncedAt ? `Последняя синхронизация ${formatDate(bank.lastSyncedAt)}. ${bank.coverageStart && bank.coverageEnd ? `Выписка: ${formatDate(bank.coverageStart)} — ${formatDate(bank.coverageEnd)}.` : "Полного покрытия выпиской пока нет."}` : "Подключите Точку и загрузите поступления, чтобы сопоставить их со счетами."}</p>
       </div>
+      <PaymentPushControl />
       <Button onClick={onBank}>{bank.connected ? "Сверить оплаты" : bank.lastSyncedAt ? "Подключить для обновления" : "Подключить банк"}</Button>
     </div>
   </>;

@@ -27,6 +27,8 @@ export const apiEndpoints = {
     businessAllocation: (id: string) => `/api/admin/business/allocations/${encodeURIComponent(id)}`,
     businessBankConnect: "/api/admin/business/bank/connect",
     businessBankSync: "/api/admin/business/bank/sync",
+    businessPush: "/api/admin/business/push",
+    businessPushSubscriptions: "/api/admin/business/push/subscriptions",
     settings: "/api/admin/settings",
     setting: (key: string) => `/api/admin/settings/${encodeURIComponent(key)}`,
     agentTestChats: "/api/admin/agent-test-chats",
