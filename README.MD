@@ -32,7 +32,10 @@ coverage are shown separately: an unknown payment state is never displayed as
 a confirmed unpaid debt. See [docs/BUSINESS.md](docs/BUSINESS.md).
 
 Install My Utils from your browser's home screen or app installation menu.
-The app launches in its own window. A Secure, HttpOnly cookie restores sign-in
+The app loads the latest version on launch. It also checks for updates on
+resume, on reconnect and every five minutes while visible. After form input,
+it defers the update until you leave the current page or relaunch.
+A Secure, HttpOnly cookie restores sign-in
 on launch and renews the 30-day idle window. On iOS 17.2 and later, Safari
 copies the cookie from the site at installation. If the installed app has no
 cookie, sign in once inside it. Returning after a day also renews the session. The access JWT stays in memory. Protected

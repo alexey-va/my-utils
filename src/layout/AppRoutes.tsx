@@ -1,10 +1,11 @@
 import { lazy, Suspense, useEffect, useState, type ComponentType, type ReactNode } from "react";
-import { Routes, Route, Navigate } from "react-router-dom";
+import { Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { Button, Flex, Result, Spin } from "antd";
 import { refreshSession } from "../api/client";
 import { isLoggedIn, removeLegacySession } from "../auth/session";
 import { appFeatures } from "../config/features";
 import { PATH_ACCOUNT, PATH_LOGIN, PATH_REGISTER } from "../config/paths";
+import { useAppUpdates } from "../shared/hooks/useAppUpdates";
 import AuthNotice from "./AuthNotice";
 import RequireAuth from "./RequireAuth";
 import RequireAdmin from "./RequireAdmin";
@@ -56,6 +57,8 @@ function FeatureRoute({
 const RESUME_REFRESH_INTERVAL = 24 * 60 * 60 * 1000;
 
 export default function AppRoutes() {
+  const { pathname } = useLocation();
+  useAppUpdates(pathname);
   const [recovery, setRecovery] = useState<"pending" | "ready" | "unavailable">(
     () => isLoggedIn() ? "ready" : "pending",
   );

@@ -1,10 +1,25 @@
+import { randomUUID } from "node:crypto";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
-// https://vite.dev/config/
+const version = randomUUID();
+
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [
+    react(),
+    tailwindcss(),
+    {
+      name: "app-version",
+      apply: "build",
+      transformIndexHtml() {
+        return [{ tag: "meta", attrs: { name: "my-utils-build", content: version }, injectTo: "head" }];
+      },
+      generateBundle() {
+        this.emitFile({ type: "asset", fileName: "app-version.json", source: JSON.stringify({ version }) });
+      },
+    },
+  ],
   test: {
     environment: "jsdom",
     setupFiles: "./src/test/setup.ts",
