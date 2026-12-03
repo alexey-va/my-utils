@@ -5,15 +5,15 @@ Its owner-scoped API is `/api/admin/business`; the server independently enforces
 access. The frontend never ships invoice data or bank credentials as assets.
 
 The surface inherits the existing Graphite, Blue, Violet and Light themes.
-An aligned financial summary leads into payer, document and incoming-payment
-views. Narrow layouts turn ledger rows into readable records. Payer selection
+The invoice remainder and the bank statement's date range lead into the searchable
+payer, document and incoming-payment views. The summary shows partial payments,
+unconfirmed balances and global advances alongside the selected period's charges
+and invoice payments. Narrow layouts turn ledger rows into readable records. Payer selection
 opens all-period history; the URL retains period, payer and selected view.
 Invoice creation, reconciliation and bank connection use focused drawers.
-The initial overview includes all periods. Explicit month URLs remain monthly,
-with a visible scope explanation and a one-click return to all periods.
-Quick links use `accountingPeriods` (current invoices); the full selector keeps
-archived document periods. Invoice charges, paid amounts and remainder use the
-selected period; eligible advances remain global and are labelled separately.
+The initial overview includes all periods. A single period picker reflects explicit
+month URLs and groups current accounting months (`accountingPeriods`) and months
+with only archived documents. The same picker returns to all periods.
 
 When the owner groups several contracts under one tenant, the payer register
 shows one row with their combined balances. Search accepts the tenant name,

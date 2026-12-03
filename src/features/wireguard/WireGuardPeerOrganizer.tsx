@@ -237,6 +237,7 @@ function SortableCategory({
 }
 
 export default function WireGuardPeerOrganizer({
+  compact,
   categories,
   peers,
   peerOrderPending,
@@ -249,6 +250,7 @@ export default function WireGuardPeerOrganizer({
   renderPeer,
   addDevice,
 }: {
+  compact: boolean;
   categories: WireGuardPeerCategory[];
   peers: WireGuardPeer[];
   peerOrderPending: boolean;
@@ -367,6 +369,11 @@ export default function WireGuardPeerOrganizer({
   const overlayCategory = activeDrag?.type === "category"
     ? localCategories.find((category) => category.id === activeDrag.categoryId)
     : null;
+  const addCategory = (
+    <Button type="text" icon={<span aria-hidden="true">＋</span>} onClick={onAddCategory}>
+      {compact ? "Добавить категорию" : "Категория"}
+    </Button>
+  );
 
   return (
     <div className="wireguard-peer-list" aria-label="Устройства">
@@ -375,9 +382,7 @@ export default function WireGuardPeerOrganizer({
           <strong>Устройства</strong>
           <small>Перетаскивай строки и категории за маркер</small>
         </span>
-        <Button type="text" icon={<span aria-hidden="true">＋</span>} onClick={onAddCategory}>
-          Категория
-        </Button>
+        {compact ? addDevice : addCategory}
       </div>
       <DndContext
         sensors={sensors}
@@ -430,7 +435,7 @@ export default function WireGuardPeerOrganizer({
           ) : null}
         </DragOverlay>
       </DndContext>
-      {addDevice}
+      {compact ? addCategory : addDevice}
     </div>
   );
 }

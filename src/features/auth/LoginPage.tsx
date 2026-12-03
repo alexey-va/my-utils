@@ -14,11 +14,10 @@ import {
 } from "../../providers/authProvider";
 import {
   LOGIN_REDIRECT_QUERY,
-  PATH_ACCOUNT,
-  PATH_ADMIN,
   PATH_HOME,
   PATH_REGISTER,
 } from "../../config/paths";
+import { loginDestination } from "../../layout/authNavigation";
 import "./login.css";
 
 type LoginValues = { login: string; password: string };
@@ -43,8 +42,7 @@ function loginFailure(message: string, ru: boolean) {
 
 export default function Login() {
   const [searchParams] = useSearchParams();
-  const rawTo = searchParams.get(LOGIN_REDIRECT_QUERY);
-  const redirectTo = rawTo || PATH_ADMIN;
+  const redirectTo = searchParams.get(LOGIN_REDIRECT_QUERY);
   const identity = useStoredUser();
   const locale = useAppLocale();
   const ru = locale === "ru";
@@ -81,7 +79,7 @@ export default function Login() {
   }
 
   if (identity) {
-    return <Navigate to={identity.mustChangePassword ? PATH_ACCOUNT : redirectTo} replace />;
+    return <Navigate to={loginDestination(identity, redirectTo)} replace />;
   }
 
   return (

@@ -1,10 +1,10 @@
 import { Fragment, useId, useState } from "react";
-import { ArrowRightOutlined, BankOutlined, CheckCircleOutlined, ClockCircleOutlined, DownOutlined, ExclamationCircleOutlined, FileTextOutlined, RightOutlined, WalletOutlined } from "@ant-design/icons";
+import { ArrowRightOutlined, BankOutlined, DownOutlined, ExclamationCircleOutlined, RightOutlined } from "@ant-design/icons";
 import { Button, Empty } from "antd";
 import { CounterpartyActivity } from "./CounterpartyActivity";
 import { CounterpartyHistory } from "./CounterpartyHistory";
 import PaymentPushControl from "./PaymentPushControl";
-import { formatDate, formatMoney, formatPeriod, invoiceStatusLabels } from "./format";
+import { formatDate, formatMoney, formatPeriod, invoiceStatusLabels, monthBounds } from "./format";
 import type { PayerRow, TenantGroupRow } from "./payerRows";
 import type { BusinessBank, BusinessCounterpartyView, BusinessSummary, InvoiceStatus } from "./types";
 
@@ -12,41 +12,60 @@ export function InvoiceStatusLabel({ status }: { status: InvoiceStatus }) {
   return <span className={`business-status business-status--${status}`}><span aria-hidden="true" />{invoiceStatusLabels[status]}</span>;
 }
 
-export function BusinessOverview({ summary, bank, onBank }: { summary: BusinessSummary; bank: BusinessBank; onBank: () => void }) {
+function statementRange({ coverageStart, coverageEnd }: BusinessBank) {
+  if (coverageStart && coverageEnd) return `${formatDate(coverageStart)} — ${formatDate(coverageEnd)}`;
+  if (coverageStart) return `С ${formatDate(coverageStart)}, конец периода неизвестен`;
+  if (coverageEnd) return `По ${formatDate(coverageEnd)}, начало периода неизвестно`;
+  return "Период выписки неизвестен";
+}
+
+function statementGap(period: string, { coverageStart, coverageEnd }: BusinessBank) {
+  if (period === "all" || !coverageStart || !coverageEnd) return "";
+  const { from, to } = monthBounds(period);
+  if (to < coverageStart || from > coverageEnd) return "За выбранный месяц выписки нет.";
+  if (from < coverageStart || to > coverageEnd) return "Выписка охватывает часть выбранного месяца.";
+  return "";
+}
+
+export function BusinessOverview({ summary, bank, period, archiveOnly, onBank }: { summary: BusinessSummary; bank: BusinessBank; period: string; archiveOnly: boolean; onBank: () => void }) {
   const noPaymentEvidence = summary.unreviewedInvoiceCount > 0 && summary.paidMinor === 0;
-  return <>
+  const reconciliationPending = summary.invoiceCount > 0 && !summary.reconciliationComplete;
+  const hasStatements = !!(bank.lastSyncedAt || bank.coverageStart || bank.coverageEnd);
+  const gap = statementGap(period, bank);
+  const balanceNotes = [
+    !summary.invoiceCount && (archiveOnly ? "В этом месяце только архивные документы." : "Текущих счетов нет."),
+    reconciliationPending && (summary.unreviewedInvoiceCount ? `Не сверено счетов: ${summary.unreviewedInvoiceCount}` : "Сверка не завершена"),
+    summary.partialInvoiceCount > 0 && `Частично оплачено: ${summary.partialInvoiceCount}`,
+  ].filter(Boolean).join(" · ");
+
+  return <div className="business-overview">
     <section className="business-summary" aria-label="Финансовая сводка">
-      <div className="business-metric">
-        <span className="business-metric__label">Выставлено</span>
-        <strong className="business-metric__value">{formatMoney(summary.invoicedMinor)}</strong>
-        <span className="business-metric__caption"><FileTextOutlined /> Счетов: {summary.invoiceCount} · плательщиков: {summary.counterpartyCount}</span>
+      <h2>{reconciliationPending ? "Остаток без подтверждения оплаты" : "Остаток к оплате"}</h2>
+      <div className="business-balance-line">
+        <strong className="business-balance">{formatMoney(summary.outstandingMinor)}</strong>
+        {balanceNotes && <p className="business-balance-note">{balanceNotes}</p>}
       </div>
-      <div className="business-metric">
-        <span className="business-metric__label">Оплачено по счетам</span>
-        <strong className={`business-metric__value${noPaymentEvidence ? " business-metric__value--unknown" : ""}`}>{noPaymentEvidence ? "Нет данных" : formatMoney(summary.paidMinor)}</strong>
-        <span className="business-metric__caption"><CheckCircleOutlined /> {noPaymentEvidence ? "Нужна сверка с поступлениями" : `Полностью оплачено: ${summary.paidInvoiceCount}`}</span>
-      </div>
-      <div className="business-metric">
-        <span className="business-metric__label">{summary.reconciliationComplete ? "Остаток к оплате" : "Остаток без подтверждения оплаты"}</span>
-        <strong className="business-metric__value">{formatMoney(summary.outstandingMinor)}</strong>
-        <span className="business-metric__caption"><ClockCircleOutlined /> {summary.reconciliationComplete ? "По сверенным счетам" : "Сверка не завершена · это не подтверждённый долг"}</span>
-      </div>
-      <div className="business-metric">
-        <span className="business-metric__label">Аванс</span>
-        <strong className={`business-metric__value${noPaymentEvidence && summary.advanceMinor === 0 ? " business-metric__value--unknown" : ""}`}>{noPaymentEvidence && summary.advanceMinor === 0 ? "Нет данных" : formatMoney(summary.advanceMinor)}</strong>
-        <span className="business-metric__caption"><WalletOutlined /> За все периоды · для будущих счетов</span>
+      <dl className="business-totals">
+        <div><dt>Выставлено</dt><dd>{formatMoney(summary.invoicedMinor)}<small>Счетов: {summary.invoiceCount}</small></dd></div>
+        <div><dt>Оплачено</dt><dd>{noPaymentEvidence ? "Нет данных" : formatMoney(summary.paidMinor)}<small>{noPaymentEvidence ? "Нужна сверка" : `Полностью: ${summary.paidInvoiceCount}`}</small></dd></div>
+        <div><dt>Аванс</dt><dd>{noPaymentEvidence && !summary.advanceMinor ? "Нет данных" : formatMoney(summary.advanceMinor)}<small>За все периоды</small></dd></div>
+      </dl>
+    </section>
+    <section className="business-statement" aria-label="Выписка Точки">
+      <h2><BankOutlined aria-hidden="true" />Выписка Точки</h2>
+      <strong className="business-statement__range">{statementRange(bank)}</strong>
+      <p className="business-bank-status">
+        <span>{bank.connected ? "Точка подключена" : hasStatements ? "Выписки Точки загружены" : "Сверка с Точкой не подключена"}</span>
+        {bank.lastSyncedAt && <span>Обновлено {formatDate(bank.lastSyncedAt)}</span>}
+      </p>
+      {gap && <p className="business-statement__warning">{gap}</p>}
+      {bank.error && <p className="business-statement__warning" role="status">Последняя синхронизация не завершилась. Проверьте подключение.</p>}
+      <div className="business-bank-actions">
+        <Button onClick={onBank}>{bank.connected ? "Сверить оплаты" : hasStatements ? "Подключить для обновления" : "Подключить банк"}</Button>
+        <PaymentPushControl />
       </div>
     </section>
-    <div className="business-bank-strip">
-      <BankOutlined className="business-bank-strip__icon" />
-      <div>
-        <strong>{bank.connected ? "Точка подключена" : bank.lastSyncedAt ? "Выписки Точки загружены" : "Сверка с Точкой не подключена"}</strong>
-        <p>{bank.error ? "Последняя синхронизация не завершилась. Проверьте подключение." : bank.lastSyncedAt ? `Последняя синхронизация ${formatDate(bank.lastSyncedAt)}. ${bank.coverageStart && bank.coverageEnd ? `Выписка: ${formatDate(bank.coverageStart)} — ${formatDate(bank.coverageEnd)}.` : "Полного покрытия выпиской пока нет."}` : "Подключите Точку и загрузите поступления, чтобы сопоставить их со счетами."}</p>
-      </div>
-      <PaymentPushControl />
-      <Button onClick={onBank}>{bank.connected ? "Сверить оплаты" : bank.lastSyncedAt ? "Подключить для обновления" : "Подключить банк"}</Button>
-    </div>
-  </>;
+  </div>;
 }
 
 function missingPreviousDocuments(row: BusinessCounterpartyView, previousPeriod?: string): string {

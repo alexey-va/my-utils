@@ -792,6 +792,28 @@
 }
 
 @media (max-width: 575px) {
+  .wireguard-diagnostics__toggle {
+    display: grid;
+    width: 100%;
+    min-height: 48px;
+    grid-template-columns: 7px minmax(0, 1fr) 12px;
+    align-items: baseline;
+    gap: 10px;
+    padding: 12px 4px;
+    border: 0;
+    background: transparent;
+    color: var(--linear-ink);
+    cursor: pointer;
+    font: inherit;
+    text-align: left;
+  }
+  .wireguard-diagnostics__toggle:focus-visible,
+  .wireguard-peer-add > button:focus-visible { outline: 2px solid var(--linear-primary-focus); outline-offset: -2px; }
+  .wireguard-diagnostics__toggle > .anticon { align-self: start; margin-top: 5px; color: var(--linear-ink-muted); font-size: 11px; }
+  .wireguard-diagnostics__toggle[aria-expanded="true"] > .anticon { transform: rotate(90deg); }
+  .wireguard-diagnostics__state { display: grid; gap: 3px; color: var(--linear-ink-secondary); font-size: 12px; line-height: 1.45; }
+  .wireguard-diagnostics__state strong { color: var(--linear-ink); font-size: 14px; font-weight: 560; }
+  .wireguard-diagnostics .wireguard-status-strip { padding-top: 8px; }
   .wireguard-exit,
   .wireguard-exit + .wireguard-exit,
   .wireguard-peer { display: block; min-height: 0; padding: 0; }
@@ -838,6 +860,11 @@
   .wireguard-peer__traffic { grid-column: 1 / -1; grid-row: 2; }
   .wireguard-peer__preview-wrap { grid-column: 1 / -1; grid-row: 3; width: 100%; }
   .wireguard-peer-list__toolbar small { display: none; }
+  .wireguard-peer-list__toolbar .wireguard-peer-add { min-height: 0; border: 0; }
+  .wireguard-peer-add > button { min-height: 44px; gap: 6px; padding: 0 2px 0 8px; color: var(--linear-link); }
+  .wireguard-peer-add__icon { width: auto; height: auto; border: 0; color: inherit; font-size: 13px; }
+  .wireguard-peer-add strong { color: inherit; font-size: 12px; }
+  .wireguard-peer-list > .ant-btn { min-height: 44px; color: var(--linear-ink-muted); font-size: 12px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

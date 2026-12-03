@@ -1,0 +1,77 @@
+.workout-session-list {
+  font-variant-numeric: tabular-nums;
+}
+
+.workout-session-list .ant-list-item {
+  display: block;
+  padding: 0;
+  border-top: 1px solid var(--linear-hairline);
+  border-bottom: 0;
+}
+
+.workout-session-list summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 6px 2px;
+  color: var(--linear-ink);
+  list-style: none;
+  cursor: pointer;
+}
+
+.workout-session-list summary::-webkit-details-marker {
+  display: none;
+}
+
+.workout-session-list summary:focus-visible {
+  outline: 2px solid var(--linear-primary);
+  outline-offset: -2px;
+  border-radius: 4px;
+}
+
+.workout-session-list summary > .anticon {
+  font-size: 11px;
+  color: var(--linear-ink-muted);
+}
+
+.workout-session-list details[open] > summary > .anticon {
+  transform: rotate(90deg);
+}
+
+.workout-session-list__result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 2px 6px;
+  color: var(--linear-ink-secondary);
+  overflow-wrap: anywhere;
+}
+
+.workout-session-list__result strong {
+  color: var(--linear-ink);
+  font-weight: 550;
+}
+
+.workout-session-list dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 4px 2px 10px;
+}
+
+.workout-session-list dt {
+  color: var(--linear-ink-muted);
+  font-size: 12px;
+}
+
+.workout-session-list dd {
+  margin: 2px 0 0;
+}
+
+.workout-session-list details > .ant-space .ant-btn {
+  min-height: 44px;
+}

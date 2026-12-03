@@ -1,9 +1,11 @@
 import { memo } from "react";
-import { Button, Empty, Popconfirm, Space, Table, Tag } from "antd";
+import { RightOutlined } from "@ant-design/icons";
+import { Button, Empty, Grid, List, Popconfirm, Space, Table, Tag } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import type { ProgressPoint } from "../../api/types";
 import { formatSignedDelta } from "./workoutAnalytics";
 import { useWorkoutLocale } from "./workoutLocale";
+import "./workout-session-list.css";
 
 type Row = ProgressPoint & {
   key: string;
@@ -30,8 +32,15 @@ function deltaTag(delta: number | null, unit: string) {
   return <Tag color={color}>{formatSignedDelta(delta, unit)}</Tag>;
 }
 
+function compactSets({ setReps, setCount, repsPerSet }: Row) {
+  if (!setReps?.length) return `${setCount}×${repsPerSet}`;
+  if (setReps.every(count => count === setReps[0])) return `${setReps.length}×${setReps[0]}`;
+  return setReps.join("/");
+}
+
 function WorkoutSessionList({ points, exerciseName, loading, onEdit, onDelete }: Props) {
-  const { formatDate, t } = useWorkoutLocale();
+  const { formatDate, formatNumber, t } = useWorkoutLocale();
+  const compact = Grid.useBreakpoint().md === false;
   const rows: Row[] = points.map((p, i) => {
     const prev = i > 0 ? points[i - 1] : null;
     return {
@@ -41,6 +50,76 @@ function WorkoutSessionList({ points, exerciseName, loading, onEdit, onDelete }:
       volumeDelta: prev != null ? p.volume - prev.volume : null,
     };
   });
+
+  const dataSource = [...rows].reverse();
+  const empty = <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("sessions.empty")} />;
+  function actions(row: Row) {
+    if (!onEdit && !onDelete) return null;
+    return (
+      <Space size="small">
+        {onEdit && (
+          <Button type="link" size="small" disabled={loading} onClick={() => onEdit(row)}>
+            {t("common.edit")}
+          </Button>
+        )}
+        {onDelete && (
+          <Popconfirm
+            title={t("sessions.deleteTitle")}
+            description={t("sessions.deleteDescription", { date: formatDate(row.date) })}
+            onConfirm={() => onDelete(row).catch(() => {})}
+            okText={t("common.delete")}
+            okButtonProps={{ danger: true }}
+          >
+            <Button type="link" size="small" danger disabled={loading}>
+              {t("common.delete")}
+            </Button>
+          </Popconfirm>
+        )}
+      </Space>
+    );
+  }
+
+  if (compact) {
+    const currentYear = String(new Date().getFullYear());
+    const kg = t("common.kg");
+    return (
+      <section className="workout-session-list" aria-label={t("sessions.title")}>
+        <List
+          dataSource={dataSource}
+          locale={{ emptyText: empty }}
+          loading={loading && !rows.length}
+          pagination={{ pageSize: PAGE_SIZE, size: "small", hideOnSinglePage: true, showSizeChanger: false }}
+          renderItem={row => {
+            const sets = compactSets(row);
+            const date = formatDate(row.date, { day: "numeric", month: "short", year: row.date.startsWith(currentYear) ? undefined : "numeric" });
+            const weight = `${formatNumber(row.weightKg)} ${kg}`;
+            return (
+              <List.Item key={row.key}>
+                <details>
+                  <summary aria-label={`${formatDate(row.date)}, ${weight}, ${t("sessions.setsReps")} ${sets}`}>
+                    <time dateTime={row.date}>{date}</time>
+                    <span className="workout-session-list__result">
+                      <strong>{weight}</strong>
+                      <span aria-hidden="true">·</span>
+                      <span>{sets}</span>
+                    </span>
+                    <RightOutlined aria-hidden="true" />
+                  </summary>
+                  <dl>
+                    <div><dt>{t("common.volume")}</dt><dd>{formatNumber(row.volume)} {kg}</dd></div>
+                    <div><dt>{t("progress.maxReps")}</dt><dd>{row.maxReps}</dd></div>
+                    <div><dt>{t("sessions.deltaWeight")}</dt><dd>{deltaTag(row.weightDelta, kg)}</dd></div>
+                    <div><dt>{t("sessions.deltaVolume")}</dt><dd>{deltaTag(row.volumeDelta, kg)}</dd></div>
+                  </dl>
+                  {actions(row)}
+                </details>
+              </List.Item>
+            );
+          }}
+        />
+      </section>
+    );
+  }
 
   const columns: ColumnsType<Row> = [
     {
@@ -104,33 +183,9 @@ function WorkoutSessionList({ points, exerciseName, loading, onEdit, onDelete }:
       key: "actions",
       width: "15%",
       align: "right",
-      render: (_, r) =>
-        onEdit || onDelete ? (
-          <Space size="small">
-            {onEdit ? (
-              <Button type="link" size="small" disabled={loading} onClick={() => onEdit(r)}>
-                {t("common.edit")}
-              </Button>
-            ) : null}
-            {onDelete ? (
-              <Popconfirm
-                title={t("sessions.deleteTitle")}
-                description={t("sessions.deleteDescription", { date: formatDate(r.date) })}
-                onConfirm={() => onDelete(r).catch(() => {})}
-                okText={t("common.delete")}
-                okButtonProps={{ danger: true }}
-              >
-                <Button type="link" size="small" danger disabled={loading}>
-                  {t("common.delete")}
-                </Button>
-              </Popconfirm>
-            ) : null}
-          </Space>
-        ) : null,
+      render: (_, row) => actions(row),
     },
   ];
-
-  const dataSource = [...rows].reverse();
 
   const subtitle =
     exerciseName != null
@@ -161,14 +216,7 @@ function WorkoutSessionList({ points, exerciseName, loading, onEdit, onDelete }:
           columns={columns}
           dataSource={dataSource}
           scroll={{ y: TABLE_BODY_HEIGHT }}
-          locale={{
-            emptyText: (
-              <Empty
-                image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description={t("sessions.empty")}
-              />
-            ),
-          }}
+          locale={{ emptyText: empty }}
         />
       </div>
     </div>

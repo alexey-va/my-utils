@@ -111,6 +111,10 @@ export function featureById(id: string): FeatureCatalogEntry | undefined {
   return featureCatalog.find((f) => f.id === id);
 }
 
+export function featureByPath(pathname: string): FeatureCatalogEntry | undefined {
+  return featureCatalog.find((feature) => feature.path === pathname || feature.paths?.includes(pathname));
+}
+
 export function featurePath(id: string): string {
   const feature = featureById(id);
   if (!feature) {

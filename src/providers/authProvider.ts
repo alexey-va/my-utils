@@ -3,8 +3,9 @@ import { apiClient, ApiError } from "../api";
 import { isLoginResponse, loginSessionRestoreUrl } from "../api/client";
 import { apiEndpoints } from "../api/endpoints";
 import { clearSessionAcrossTabs, isLoggedIn, readStoredUser, storeSession } from "../auth/session";
-import { PATH_ACCOUNT, PATH_HOME } from "../config/paths";
+import { PATH_HOME } from "../config/paths";
 import { unsubscribeBusinessPushOnLogout } from "../features/business/paymentPush";
+import { loginDestination } from "../layout/authNavigation";
 
 export { restoreLoginSession, setGuestSessionRecoveryPaused } from "../api/client";
 
@@ -42,11 +43,7 @@ export const authProvider: AuthProvider = {
       storeSession(res.user, res.token);
       return {
         success: true,
-        redirectTo: res.user.mustChangePassword
-          ? PATH_ACCOUNT
-          : typeof redirectTo === "string"
-            ? redirectTo
-            : PATH_HOME,
+        redirectTo: loginDestination(res.user, redirectTo),
       };
     } catch (err) {
       if (signal?.aborted) return cancelledLogin;

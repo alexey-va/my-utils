@@ -1,5 +1,6 @@
 import { Input, Modal, Typography } from "antd";
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useAppLocale } from "../../shared/appLocale";
 
 type Props = {
   open: boolean;
@@ -20,13 +21,9 @@ export default function PropertyTextareaModal({
   onClose,
   onSave,
 }: Props) {
-  const [draft, setDraft] = useState(value);
-
-  useEffect(() => {
-    if (open) {
-      setDraft(value);
-    }
-  }, [open, value]);
+  const [edited, setEdited] = useState<string>();
+  const draft = edited ?? value;
+  const ru = useAppLocale() === "ru";
 
   return (
     <Modal
@@ -35,8 +32,8 @@ export default function PropertyTextareaModal({
       open={open}
       onCancel={onClose}
       onOk={() => onSave(draft)}
-      okText="Apply"
-      cancelText="Cancel"
+      okText={ru ? "Сохранить" : "Apply"}
+      cancelText={ru ? "Отмена" : "Cancel"}
       confirmLoading={saving}
       width="min(960px, 96vw)"
       destroyOnHidden
@@ -48,13 +45,14 @@ export default function PropertyTextareaModal({
       ) : null}
       <Input.TextArea
         className="properties-editor__modal-textarea"
+        aria-label={title}
         value={draft}
-        onChange={(e) => setDraft(e.target.value)}
+        onChange={(e) => setEdited(e.target.value === value ? undefined : e.target.value)}
         spellCheck={false}
         autoSize={{ minRows: 22, maxRows: 40 }}
       />
       <Typography.Text type="secondary" className="properties-editor__modal-meta">
-        {draft.length.toLocaleString()} символов · переносы строк сохраняются
+        Символов: {draft.length.toLocaleString("ru-RU")} · переносы строк сохраняются
       </Typography.Text>
     </Modal>
   );

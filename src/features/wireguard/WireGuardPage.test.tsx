@@ -4,6 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { ApiError } from "../../api/errors";
 import type { WireGuardPeer, WireGuardPeerCategory, WireGuardPeerCredentials, WireGuardPeerMetrics, WireGuardRelay } from "./types";
 import WireGuardPage from "./WireGuardPage";
+import { mobileRelayHealth } from "./wireGuardHealth";
 
 const appStyles = readFileSync("src/index.css", "utf8");
 
@@ -97,7 +98,7 @@ const relay: WireGuardRelay = {
   },
   exitPreference: "AUTO",
   routeQuality: {
-    measuredAt: "2026-08-19T18:00:00Z",
+    measuredAt: new Date().toISOString(),
     direct: { target: "77.88.8.8", packetLossPercent: 0, averageRttMs: 2.7 },
     veesp: { target: "185.242.106.81", packetLossPercent: 0, averageRttMs: 26.6 },
   },
@@ -521,14 +522,28 @@ describe("WireGuardPage", () => {
     expect(within(history).getByText("Переключение на резервный exit")).toBeInTheDocument();
   });
 
-  it("keeps mobile exit diagnostics and peer controls behind their named status rows", async () => {
+  it("puts devices and the add action first on mobile and shows diagnostics on demand", async () => {
     const media = window.matchMedia;
     vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
       ...media(query), matches: query === "(max-width: 575px)",
     }));
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse(relay.lastSeenAt!));
+    let poll: (() => void) | undefined;
+    vi.spyOn(globalThis, "setInterval").mockImplementation(((handler: TimerHandler, timeout?: number) => {
+      if (timeout === 3_000 && typeof handler === "function") poll = handler as () => void;
+      return 1;
+    }) as typeof setInterval);
     render(<WireGuardPage />);
 
+    const diagnostics = await screen.findByRole("button", { name: "VPN работает · основной выход" });
+    expect(diagnostics).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("region", { name: "История healthcheck туннелей" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Суммарный трафик VPN" })).toBeNull();
+    expect(screen.queryByLabelText("Главный сервер")).toBeNull();
+    const addDevice = screen.getByRole("button", { name: "Добавить устройство" });
     const peerDetails = (await screen.findByText(peer.name)).closest("details")!;
+    expect(addDevice.compareDocumentPosition(peerDetails) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Добавить категорию" })).toBeVisible();
     const peerSummary = peerDetails.querySelector("summary")!;
     expect(peerSummary).toHaveTextContent("Онлайн");
     const address = within(peerDetails).getByText(peer.assignedIp);
@@ -541,6 +556,12 @@ describe("WireGuardPage", () => {
     fireEvent.click(peerSummary);
     expect(address).not.toBeVisible();
 
+    const requests = api.fetchSnapshot.mock.calls.length;
+    fireEvent.click(diagnostics);
+    expect(diagnostics).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("region", { name: "Суммарный трафик VPN" })).toBeVisible();
+    expect(screen.getByText("Переключение на резервный exit")).toBeVisible();
+    expect(api.fetchSnapshot).toHaveBeenCalledTimes(requests);
     const exitDetails = screen.getByText("Основной exit", { exact: true }).closest("details")!;
     const exitSummary = exitDetails.querySelector("summary")!;
     expect(exitSummary).toHaveTextContent("Активен");
@@ -548,6 +569,20 @@ describe("WireGuardPage", () => {
     expect(handshake).not.toBeVisible();
     fireEvent.click(exitSummary);
     expect(handshake).toBeVisible();
+    fireEvent.click(diagnostics);
+
+    api.fetchSnapshot.mockResolvedValue(snapshot({
+      ...relay, status: "DEGRADED", routingHealthy: false,
+      exitHealth: { ...relay.exitHealth!, activeExit: "secondary" },
+    }));
+    await act(async () => { poll!(); });
+    expect(diagnostics).toHaveAttribute("aria-expanded", "false");
+    expect(diagnostics.querySelector("strong")).toHaveTextContent("Маршрутизация не работает");
+    expect(diagnostics).toHaveTextContent("VPN через резервный выход");
+    api.fetchSnapshot.mockResolvedValue(snapshot());
+    await act(async () => { poll!(); });
+    expect(diagnostics).toHaveTextContent("VPN работает · основной выход");
+    expect(diagnostics).toHaveAttribute("aria-expanded", "false");
   });
 
   it("preserves a collapsed category when fresh VPN data arrives", async () => {
@@ -939,5 +974,61 @@ describe("WireGuardPage", () => {
     expect(screen.getByRole("button", { name: "Повторить" })).toBeInTheDocument();
     expect(screen.queryByText("VPN ещё не настроен")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Настроить relay" })).not.toBeInTheDocument();
+  });
+});
+
+describe("mobile relay health", () => {
+  const now = Date.parse(relay.lastSeenAt!);
+  const exits = relay.exitHealth!;
+  const probes = relay.routeQuality!;
+  const labels = (changes: Partial<WireGuardRelay>, failure: string | null = null) =>
+    mobileRelayHealth({ ...relay, ...changes }, now, failure).map((line) => line.label);
+
+  it("reports the observed exit, routing and packet loss together", () => {
+    expect(labels({
+      status: "DEGRADED",
+      routingHealthy: false,
+      exitHealth: {
+        ...exits, activeExit: "secondary", overallStatus: "DEGRADED",
+        exits: { ...exits.exits, primary: { ...exits.exits.primary, healthy: false } },
+      },
+      routeQuality: {
+        ...probes,
+        direct: { ...probes.direct, packetLossPercent: 0.5 },
+        veesp: { ...probes.veesp, packetLossPercent: 25 },
+      },
+    })).toEqual([
+      "VPN через резервный выход", "Маршрутизация не работает", "Основной выход недоступен",
+      "Потери на внутреннем маршруте 0,5%", "Потери на внешнем маршруте 25%",
+    ]);
+    expect(labels({ exitPreference: "SECONDARY" })).toEqual(["VPN работает · основной выход"]);
+    expect(labels({ exitHealth: { ...exits, activeExit: "secondary" } })).toEqual(["VPN через резервный выход"]);
+  });
+
+  it("reports standby failure, active failure and an unselected exit even if the relay still says READY", () => {
+    const primaryDown = { ...exits.exits.primary, healthy: false };
+    const secondaryDown = { ...exits.exits.secondary, healthy: false };
+    expect(labels({ exitHealth: { ...exits, exits: { ...exits.exits, secondary: secondaryDown } } })).toEqual(["Резервный выход недоступен"]);
+    expect(labels({ exitHealth: { ...exits, exits: { ...exits.exits, primary: primaryDown } } })).toEqual(["Основной выход недоступен"]);
+    expect(labels({ exitHealth: { ...exits, activeExit: null } })).toEqual(["Активный выход не определён"]);
+    expect(labels({ exitHealth: {
+      ...exits, activeExit: null, overallStatus: "DOWN", exits: { primary: primaryDown, secondary: secondaryDown },
+    } })).toContain("VPN не работает");
+  });
+
+  it("distinguishes expired, missing and unreachable monitors from working VPN", () => {
+    const old = new Date(now - 46_000).toISOString();
+    expect(labels({
+      routingCheckedAt: old,
+      exitHealth: { ...exits, checkedAt: old, activeExit: "secondary" },
+      routeQuality: { ...probes, measuredAt: old, veesp: { ...probes.veesp, packetLossPercent: 80 } },
+    })).toEqual([
+      "Проверка маршрутизации устарела · 46 сек. назад", "Проверка выходов устарела · 46 сек. назад",
+      "Проверка потерь устарела · 46 сек. назад",
+    ]);
+    expect(labels({ exitHealth: null })).toEqual(["Нет свежей проверки выходов"]);
+    expect(labels({ lastSeenAt: new Date(now - 180_000).toISOString() })).toEqual(["Агент VPN не отвечает", "Последний ответ агента 3 мин. назад"]);
+    expect(labels({ status: "WAITING_FOR_AGENT", lastSeenAt: null })).toEqual(["VPN ждёт агента"]);
+    expect(labels({}, "Не удалось получить состояние VPN.")).toEqual(["Не удалось получить состояние VPN.", "Последний ответ агента только что"]);
   });
 });

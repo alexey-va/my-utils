@@ -23,6 +23,9 @@ Guests can use Workout without signing in. Registration creates a regular
 All operational areas require an `ADMIN` role enforced by the API, not only by
 the browser. The bootstrap administrator must replace its initial password
 before opening administrative routes.
+Signing in from a link returns to the requested page. Opening the sign-in
+page directly restores the last section visited by that account on this
+device, with Workout as the default.
 
 Business opens the balance for all invoice periods and supports payer history,
 document downloads and invoice creation. Local PDF

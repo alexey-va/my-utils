@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { Button, Drawer, Layout } from "antd";
 import { LoginOutlined, MenuOutlined } from "@ant-design/icons";
 import { createPath, Link, useLocation } from "react-router-dom";
-import { featureCatalog } from "../config/featureCatalog";
+import { featureByPath } from "../config/featureCatalog";
 import { PATH_HOME, PATH_LOGIN, PATH_REGISTER } from "../config/paths";
 import { useStoredUser } from "../auth/useStoredUser";
 import { useAppLocale } from "../shared/appLocale";
@@ -18,10 +18,11 @@ export default function AppShell({ children }: { children: ReactNode }) {
   const identity = useStoredUser();
   const locale = useAppLocale();
   const ru = locale === "ru";
-  const signInPath = loginPathWithRedirect(pathname === PATH_REGISTER ? PATH_HOME : createPath(location));
-  const page = featureCatalog.find(
-    (feature) => feature.path === pathname || feature.paths?.includes(pathname),
-  );
+  const currentPath = createPath(location);
+  const signInPath = currentPath === PATH_HOME || pathname === PATH_REGISTER
+    ? PATH_LOGIN
+    : loginPathWithRedirect(currentPath);
+  const page = featureByPath(pathname);
   return (
     <Layout hasSider className="workspace">
       <div className="workspace__desktop-nav">

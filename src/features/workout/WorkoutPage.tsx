@@ -482,6 +482,7 @@ function WorkoutPageContent() {
             ) : (!progressFailed || primary) && (
               <Suspense fallback={<InsightLoading wide />}>
                 <WorkoutSessionList
+                  key={selectedExerciseId}
                   points={sessionHistoryPoints}
                   exerciseName={
                     primary?.exercise.name ?? selectedExercise?.name

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Alert, Button, ConfigProvider, Input, Pagination, Select, Skeleton, Switch, message } from "antd";
 import ruRU from "antd/es/locale/ru_RU";
-import { ArrowLeftOutlined, BankOutlined, FilePdfOutlined, FileTextOutlined, InfoCircleOutlined, PlusOutlined, ReloadOutlined, RightOutlined, SearchOutlined, TeamOutlined } from "@ant-design/icons";
+import { ArrowLeftOutlined, BankOutlined, DownOutlined, FilePdfOutlined, FileTextOutlined, InfoCircleOutlined, PlusOutlined, ReloadOutlined, RightOutlined, SearchOutlined, TeamOutlined } from "@ant-design/icons";
 import PageLayout from "../../shared/components/PageLayout";
 import AppPanel from "../../shared/components/AppPanel";
 import { fetchBusinessWorkspace } from "./api";
@@ -63,9 +63,8 @@ export default function BusinessPage() {
   const paymentsKnown = !!workspace && (workspace.payments.length > 0 || hasPeriodCoverage(period, workspace.bank.coverageStart, workspace.bank.coverageEnd));
   const accountingPeriods = Array.from(new Set(result?.data.accountingPeriods ?? [])).sort();
   const accountingPeriodLabel = accountingPeriods.map(value => formatPeriod(value).toLocaleLowerCase("ru")).join(" · ");
-  const periodOptions = Array.from(new Set([...(result?.data.periods ?? []), ...(period !== "all" ? [period] : [])])).sort().reverse();
+  const otherPeriods = [...new Set(result?.data.periods ?? [])].filter(value => !accountingPeriods.includes(value)).sort().reverse();
   const requiresAllocation = workspace ? amountRequiringAllocation(workspace.summary) : 0;
-  const scopeTitle = period === "all" ? "Расчёты за все периоды" : `Расчёты за ${formatPeriod(period).toLocaleLowerCase("ru")}`;
   const reload = () => setRevision(value => value + 1);
 
   useEffect(() => {
@@ -124,21 +123,42 @@ export default function BusinessPage() {
       </nav>
       {sharedEmail && <div className="business-shared-email"><span>Общая почта</span><a href={`mailto:${sharedEmail}`}>{sharedEmail}</a></div>}
     </div>}
-    {group && <GroupContracts group={group} previousPeriod={workspace?.previousPeriod} onOpen={id => changeScope({ payer: id })} />}
-    <div className="business-context-bar"><div className="business-period-control"><Select aria-label="Период" value={period} onChange={value => changeScope({ period: value })} options={[{ value: "all", label: "Все периоды" }, ...periodOptions.map(value => ({ value, label: formatPeriod(value) }))]} />{period !== "all" && <Button onClick={() => changeScope({ period: "all" })}>Показать все периоды</Button>}</div><Button type="text" icon={<ReloadOutlined />} loading={loading} onClick={reload}>Обновить</Button></div>
-    <section className="business-scope" aria-label="Область расчётов"><h2>{scopeTitle}</h2><p>{period === "all" ? `${accountingPeriodLabel ? `Текущие счета: ${accountingPeriodLabel}.` : "Общий баланс по счетам всех месяцев."} Архивные версии не увеличивают сумму.` : "Начисления, оплаты и остаток по счетам — только за выбранный месяц. Авансы показаны отдельно за все периоды."}</p>{accountingPeriods.length > 0 && <nav className="business-period-links" aria-label="Месяцы учёта"><span>Месяцы учёта:</span>{accountingPeriods.map(value => <Button key={value} type="text" size="small" aria-pressed={period === value} onClick={() => changeScope({ period: value })}>{formatPeriod(value)}</Button>)}</nav>}</section>
+    <div className="business-context-bar">
+      <label className="business-period-control">
+        <span className="business-sr-only">Период</span>
+        <select value={period} onChange={event => changeScope({ period: event.target.value })}>
+          <option value="all">Все периоды</option>
+          {accountingPeriods.length > 0 && <optgroup label="Месяцы учёта">
+            {[...accountingPeriods].reverse().map(value => <option key={value} value={value}>{formatPeriod(value)}</option>)}
+          </optgroup>}
+          {otherPeriods.length > 0 && <optgroup label={result?.data.accountingPeriods ? "Архив документов" : "Месяцы документов"}>
+            {otherPeriods.map(value => <option key={value} value={value}>{formatPeriod(value)}</option>)}
+          </optgroup>}
+          {period !== "all" && !accountingPeriods.includes(period) && !otherPeriods.includes(period) && <option value={period}>{formatPeriod(period)}</option>}
+        </select>
+        <DownOutlined aria-hidden="true" />
+      </label>
+      <Button type="text" icon={<ReloadOutlined aria-hidden="true" />} loading={loading} onClick={reload}>Обновить</Button>
+    </div>
     {error && <Alert className="business-load-error" type="error" showIcon message={error} description={workspace ? "На экране остаются данные последней успешной загрузки." : undefined} action={<Button onClick={reload}>Повторить</Button>} />}
     {!workspace ? !error && <div className="business-loading"><Skeleton active paragraph={{ rows: 3 }} /><Skeleton active paragraph={{ rows: 8 }} /></div> : <>
-      <BusinessOverview summary={workspace.summary} bank={workspace.bank} onBank={() => setBankOpen(true)} />
+      <BusinessOverview summary={workspace.summary} bank={workspace.bank} period={period} archiveOnly={!!workspace.accountingPeriods && otherPeriods.includes(period)} onBank={() => setBankOpen(true)} />
       {requiresAllocation > 0 && <div className="business-review-strip"><InfoCircleOutlined /><p><strong>{formatMoney(requiresAllocation)} требуют распределения.</strong> Авансы учтены отдельно и не входят в эту сумму.</p><Button type="link" onClick={() => changeScope({ view: "payments" })}>Распределить</Button></div>}
+      {group && <GroupContracts group={group} previousPeriod={workspace.previousPeriod} onOpen={id => changeScope({ payer: id })} />}
       {payer && <details className="business-payer-details"><summary>{parentGroup ? "Реквизиты, контакты и статус" : "Реквизиты и контакты"}</summary><dl className="business-details"><div><dt>ИНН</dt><dd>{payer.inn || "Не указан"}</dd></div>{payer.address && <div><dt>Адрес</dt><dd>{payer.address}</dd></div>}{contacts?.map((contact, index) => <div key={index}><dt>Email {contact.confirmed ? "" : "(не подтверждён)"}</dt><dd>{contact.email}{contact.note && <span className="business-cell-note">{contact.note}</span>}</dd></div>)}</dl>{parentGroup && typeof payer.inactive === "boolean" && <CounterpartyActivity counterparty={payer} refreshing={loading} onChanged={reload} />}</details>}
       <AppPanel className="business-register">
-        <nav className="business-view-tabs" aria-label="Разделы бизнеса">
-          {!counterpartyId && <button type="button" aria-current={view === "payers" ? "page" : undefined} onClick={() => changeScope({ view: "payers" })}><TeamOutlined />Плательщики<span>{allPayers.length}</span></button>}
-          <button type="button" aria-current={view === "invoices" ? "page" : undefined} onClick={() => changeScope({ view: "invoices" })}><FileTextOutlined />Счета и акты<span>{workspace.summary.invoiceCount}</span></button>
-          <button type="button" aria-current={view === "payments" ? "page" : undefined} onClick={() => changeScope({ view: "payments" })}><BankOutlined />Поступления <span>{workspace.payments.length}</span></button>
-        </nav>
-        <div className="business-register__top"><div><h2>{view === "payers" ? "Расчёты с плательщиками" : view === "invoices" ? "Реестр документов" : "Поступления"}</h2><p>{view === "payers" ? `${period === "all" ? "Баланс счетов и авансы за все периоды" : `Счета за ${formatPeriod(period).toLocaleLowerCase("ru")}, авансы за все периоды`}. Нажмите на плательщика, чтобы открыть всю историю.` : view === "invoices" ? "Счёт и акт относятся к одной сумме. Все версии доступны в истории." : "Поступления за все периоды. Выбранный месяц ограничивает только сводку; записи до начала учёта не входят в текущие суммы."}</p></div><Input prefix={<SearchOutlined />} allowClear placeholder={view === "payers" ? "Название или ИНН" : view === "invoices" ? "Номер, плательщик, основание" : "Плательщик или назначение"} aria-label="Поиск в бизнесе" value={query} onChange={event => { setQuery(event.target.value); setPage(1); }} /></div>
+        <div className="business-register__toolbar">
+          <nav className="business-view-tabs" aria-label="Разделы бизнеса">
+            {!counterpartyId && <button type="button" aria-current={view === "payers" ? "page" : undefined} onClick={() => changeScope({ view: "payers" })}><TeamOutlined />Плательщики<span>{allPayers.length}</span></button>}
+            <button type="button" aria-current={view === "invoices" ? "page" : undefined} onClick={() => changeScope({ view: "invoices" })}><FileTextOutlined />Счета и акты<span>{workspace.summary.invoiceCount}</span></button>
+            <button type="button" aria-current={view === "payments" ? "page" : undefined} onClick={() => changeScope({ view: "payments" })}><BankOutlined />Поступления <span>{workspace.payments.length}</span></button>
+          </nav>
+          <Input prefix={<SearchOutlined aria-hidden="true" />} allowClear placeholder={view === "payers" ? "Название или ИНН" : view === "invoices" ? "Номер, плательщик, основание" : "Плательщик или назначение"} aria-label="Поиск в бизнесе" value={query} onChange={event => { setQuery(event.target.value); setPage(1); }} />
+        </div>
+        {view !== "payers" && <div className="business-register__scope">
+          <h2 className="business-sr-only">{view === "invoices" ? "Реестр документов" : "Поступления"}</h2>
+          <p>{view === "invoices" ? "Счёт и акт относятся к одной сумме. Предыдущие версии доступны в истории счёта." : "Список включает поступления за все периоды. Выбранный месяц ограничивает только сводку."}</p>
+        </div>}
         {view === "invoices" && <div className="business-register__filters">
           <Select aria-label="Статус оплаты" value={paymentStatus} onChange={value => { setInvoiceStatus(value); setPage(1); }} options={[{ value: "all", label: "Все статусы оплаты" }, ...(["paid", "partial", "unmatched", "unreviewed"] as InvoiceStatus[]).filter(value => !pendingOnly || value !== "paid").map(value => ({ value, label: invoiceStatusLabels[value] }))]} />
           <label className="business-switch-label"><Switch size="small" aria-label="Осталось уведомить" checked={pendingOnly} onChange={togglePending} />Осталось уведомить · {pendingCount}</label>

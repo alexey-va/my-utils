@@ -42,33 +42,47 @@ describe("Business workspace", () => {
     api.fetch.mockResolvedValue(data);
     page("/business");
     const summary = await screen.findByRole("region", { name: "Финансовая сводка" });
-    expect(screen.getByRole("heading", { name: "Расчёты за все периоды" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Период" })).toHaveDisplayValue("Все периоды");
     expect(within(summary).getAllByText(formatMoney(246912).replace(/\s/g, " "))).toHaveLength(2);
     expect(api.fetch).toHaveBeenCalledWith("all", undefined, expect.any(AbortSignal));
     expect(api.fetch.mock.calls.every(([period]) => period === "all")).toBe(true);
-    const months = within(screen.getByRole("navigation", { name: "Месяцы учёта" }));
-    expect(months.getByRole("button", { name: "Сентябрь 2026" })).toBeInTheDocument();
-    expect(months.getByRole("button", { name: "Октябрь 2026" })).toBeInTheDocument();
-    expect(months.queryByRole("button", { name: "Декабрь 2026" })).not.toBeInTheDocument();
+    const months = within(screen.getByRole("group", { name: "Месяцы учёта" }));
+    expect(months.getByRole("option", { name: "Сентябрь 2026" })).toBeInTheDocument();
+    expect(months.getByRole("option", { name: "Октябрь 2026" })).toBeInTheDocument();
+    expect(months.queryByRole("option", { name: "Декабрь 2026" })).not.toBeInTheDocument();
+    expect(within(screen.getByRole("group", { name: "Архив документов" })).getByRole("option", { name: "Декабрь 2026" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Счета и акты/ }));
     expect(await screen.findByRole("button", { name: "Счёт № 99" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Счёт № 101" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Счёт № 100" })).not.toBeInTheDocument();
   }, 15_000);
-  it("makes an October deep link visibly monthly and provides September and all-period actions", async () => {
+  it("keeps the deep-linked month selected and switches current, archived and all periods from one focused control", async () => {
+    const data = businessTestWorkspace();
+    data.periods.push("2025-12");
+    const archive = { ...data, summary: { ...data.summary, invoiceCount: 0, outstandingMinor: 0, invoicedMinor: 0, unreviewedInvoiceCount: 0 } };
+    let finishArchive!: () => void;
+    api.fetch.mockImplementation((period: string) => period === "2025-12"
+      ? new Promise(resolve => { finishArchive = () => resolve(archive); })
+      : Promise.resolve(data));
     page("/business?period=2026-10&view=payers");
     await screen.findByRole("region", { name: "Финансовая сводка" });
-    expect(screen.getByRole("heading", { name: "Расчёты за октябрь 2026" })).toBeInTheDocument();
-    expect(screen.getByText(/Начисления, оплаты и остаток по счетам — только за выбранный месяц/)).toBeInTheDocument();
-    const periods = within(screen.getByRole("navigation", { name: "Месяцы учёта" }));
-    expect(periods.getByRole("button", { name: "Октябрь 2026" })).toHaveAttribute("aria-pressed", "true");
-    fireEvent.click(periods.getByRole("button", { name: "Сентябрь 2026" }));
+    const picker = screen.getByRole("combobox", { name: "Период" });
+    expect(picker).toHaveDisplayValue("Октябрь 2026");
+    picker.focus();
+    fireEvent.change(picker, { target: { value: "2026-09" } });
     await waitFor(() => expect(api.fetch).toHaveBeenCalledWith("2026-09", undefined, expect.any(AbortSignal)));
-    expect(screen.getByRole("heading", { name: "Расчёты за сентябрь 2026" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Показать все периоды" }));
+    expect(picker).toHaveDisplayValue("Сентябрь 2026");
+    fireEvent.change(picker, { target: { value: "2025-12" } });
+    expect(picker).toHaveFocus();
+    expect(screen.queryByRole("region", { name: "Финансовая сводка" })).not.toBeInTheDocument();
+    await act(async () => finishArchive());
+    expect(picker).toHaveDisplayValue("Декабрь 2025");
+    expect(screen.getByText("В этом месяце только архивные документы.")).toBeInTheDocument();
+    fireEvent.change(picker, { target: { value: "all" } });
     await waitFor(() => expect(api.fetch).toHaveBeenCalledWith("all", undefined, expect.any(AbortSignal)));
-    expect(screen.getByRole("heading", { name: "Расчёты за все периоды" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Показать все периоды" })).not.toBeInTheDocument();
+    expect(picker).toHaveDisplayValue("Все периоды");
+    expect(picker).toHaveFocus();
+    expect(screen.queryByText("В этом месяце только архивные документы.")).not.toBeInTheDocument();
   }, 15_000);
   it("shows unknown payment evidence separately from zero and excludes historical charges", async () => {
     page();
@@ -89,13 +103,18 @@ describe("Business workspace", () => {
     expect(await screen.findByRole("heading", { name: "ООО «Тестовый склад»" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Все плательщики/ })).toBeInTheDocument();
   }, 15_000);
-  it("keeps imported statement evidence visible when the live token is disconnected", async () => {
+  it("keeps coverage, partial payments and a failed sync visible after the live token is disconnected", async () => {
     const data = businessTestWorkspace();
-    data.bank = { ...data.bank, lastSyncedAt: "2026-11-03T10:00:00Z", coverageStart: "2026-01-01", coverageEnd: "2026-11-03", accountCount: 2 };
+    data.bank = { ...data.bank, lastSyncedAt: "2026-11-03T10:00:00Z", coverageStart: "2026-10-15", coverageEnd: "2026-11-03", accountCount: 2, error: "sync failed" };
     data.summary.paidMinor = 10000;
+    data.summary.partialInvoiceCount = 1;
     api.fetch.mockResolvedValue(data);
     page();
     expect(await screen.findByText("Выписки Точки загружены")).toBeInTheDocument();
+    expect(screen.getByText("15.10.2026 — 03.11.2026")).toBeVisible();
+    expect(screen.getByText("Выписка охватывает часть выбранного месяца.")).toBeVisible();
+    expect(screen.getByText(/Последняя синхронизация не завершилась/)).toBeVisible();
+    expect(screen.getByText(/Частично оплачено: 1/)).toBeVisible();
     expect(screen.getByRole("button", { name: "Подключить для обновления" })).toBeInTheDocument();
     expect(within(screen.getByRole("region", { name: "Финансовая сводка" })).getByText(formatMoney(10000))).toBeInTheDocument();
   });
@@ -105,7 +124,7 @@ describe("Business workspace", () => {
     api.fetch.mockResolvedValue(data);
     page("/business?period=2026-11&view=payments");
     expect(await screen.findByRole("heading", { name: "Поступления" })).toBeInTheDocument();
-    expect(screen.getByText(/Поступления за все периоды. Выбранный месяц ограничивает только сводку/)).toBeInTheDocument();
+    expect(screen.getByText(/Список включает поступления за все периоды. Выбранный месяц ограничивает только сводку/)).toBeInTheDocument();
     expect(screen.getByText("28.10.2026")).toBeInTheDocument();
     const selectedPeriodReceipts = screen.getByText("Поступило за выбранный период").parentElement!;
     expect(within(selectedPeriodReceipts).getByText(formatMoney(0))).toBeInTheDocument();
@@ -176,7 +195,7 @@ describe("Business advances and payment history", () => {
     expect(screen.getByText("1–6 из 6")).toBeInTheDocument();
     expect(payments.getByRole("button", { name: "Тестовый аванс" })).toBeInTheDocument();
     expect(payments.getByRole("button", { name: "Тестовая история" })).toBeInTheDocument();
-    fireEvent.click(within(screen.getByRole("navigation", { name: "Месяцы учёта" })).getByRole("button", { name: "Октябрь 2026" }));
+    fireEvent.change(screen.getByRole("combobox", { name: "Период" }), { target: { value: "2026-10" } });
     expect(await screen.findByText(/Поступления до начала учёта за октябрь 2026: 200.*Не входят в текущие поступления/)).toBeInTheDocument();
     expect(screen.queryByText(/Поступления до начала учёта за сентябрь/)).not.toBeInTheDocument();
   }, 15_000);

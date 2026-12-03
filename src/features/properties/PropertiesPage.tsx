@@ -12,8 +12,9 @@ import {
   Space,
   Tag,
 } from "antd";
-import { EditOutlined, ReloadOutlined, SaveOutlined } from "@ant-design/icons";
+import { EditOutlined, FilterOutlined, ReloadOutlined, SaveOutlined, SearchOutlined } from "@ant-design/icons";
 import PageLayout from "../../shared/components/PageLayout";
+import { useAppLocale } from "../../shared/appLocale";
 import {
   fetchProperties,
   updateProperty,
@@ -71,7 +72,7 @@ function ValueEditor({
           {text || "—"}
         </Typography.Paragraph>
         <Typography.Text type="secondary" className="properties-editor__textarea-meta">
-          {lineCount} строк · {text.length.toLocaleString()} символов
+          Строк: {lineCount} · символов: {text.length.toLocaleString("ru-RU")}
         </Typography.Text>
         <Button
           type="link"
@@ -92,6 +93,7 @@ function ValueEditor({
     case "BOOLEAN":
       return (
         <Switch
+          aria-label={property.key}
           checked={Boolean(draft)}
           onChange={(checked) => onChange(checked)}
         />
@@ -100,6 +102,7 @@ function ValueEditor({
     case "LONG":
       return (
         <InputNumber
+          aria-label={property.key}
           className="properties-editor__number"
           value={typeof draft === "number" ? draft : Number(draft)}
           onChange={(n) => onChange(n ?? 0)}
@@ -109,6 +112,7 @@ function ValueEditor({
     case "DOUBLE":
       return (
         <InputNumber
+          aria-label={property.key}
           className="properties-editor__number"
           value={typeof draft === "number" ? draft : Number(draft)}
           onChange={(n) => onChange(n ?? 0)}
@@ -119,6 +123,7 @@ function ValueEditor({
     case "OBJECT":
       return (
         <Input.TextArea
+          aria-label={property.key}
           rows={4}
           value={
             typeof draft === "string"
@@ -133,6 +138,7 @@ function ValueEditor({
     default:
       return (
         <Input
+          aria-label={property.key}
           value={typeof draft === "string" ? draft : String(draft ?? "")}
           onChange={(e) => onChange(e.target.value)}
         />
@@ -157,14 +163,14 @@ function primaryTag(property: RuntimeProperty): string {
 function PropertyRow({
   property,
   row,
-  savingAll,
+  saveDisabled,
   onChange,
   onSave,
   onOpenTextarea,
 }: {
   property: RuntimeProperty;
   row: RowState;
-  savingAll: boolean;
+  saveDisabled: boolean;
   onChange: (value: unknown) => void;
   onSave: () => void;
   onOpenTextarea: () => void;
@@ -201,30 +207,31 @@ function PropertyRow({
         />
       </div>
 
-      <div className="properties-editor__row-action">
-        {row.dirty || row.saving ? (
-          <Button
-            type="primary"
-            htmlType="button"
-            icon={<SaveOutlined />}
-            disabled={row.saving || savingAll}
-            loading={row.saving}
-            aria-label={`Сохранить ${property.key}`}
-            onClick={onSave}
-          >
-            Сохранить
-          </Button>
-        ) : null}
-      </div>
+      {row.dirty || row.saving ? (
+        <Button
+          className="properties-editor__row-action"
+          type="primary"
+          icon={<SaveOutlined />}
+          disabled={row.saving || saveDisabled}
+          loading={row.saving}
+          aria-label={`Сохранить ${property.key}`}
+          onClick={onSave}
+        >
+          Сохранить
+        </Button>
+      ) : null}
     </article>
   );
 }
 
 export default function PropertiesPage() {
+  const locale = useAppLocale();
+  const [notices, noticeContext] = message.useMessage();
   const [properties, setProperties] = useState<RuntimeProperty[]>([]);
   const [loading, setLoading] = useState(true);
   const [rows, setRows] = useState<Record<string, RowState>>({});
   const [search, setSearch] = useState("");
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [typeFilter, setTypeFilter] = useState<PropertyType[]>([]);
   const [tagFilter, setTagFilter] = useState<string[]>([]);
   const [textareaKey, setTextareaKey] = useState<string | null>(null);
@@ -240,17 +247,22 @@ export default function PropertiesPage() {
     try {
       const list = await fetchProperties();
       setProperties(list);
-      const next: Record<string, RowState> = {};
-      for (const p of list) {
-        next[p.key] = { draft: p.value, dirty: false, saving: false };
-      }
-      setRows(next);
+      setRows((current) => {
+        const next: Record<string, RowState> = {};
+        for (const property of list) {
+          const previous = current[property.key];
+          next[property.key] = previous?.dirty && !valuesEqual(property, previous.draft, property.value)
+            ? previous
+            : { draft: property.value, dirty: false, saving: false };
+        }
+        return next;
+      });
     } catch (err) {
-      message.error(err instanceof ApiError ? err.message : "Не удалось загрузить свойства");
+      notices.error(err instanceof ApiError ? err.message : "Не удалось загрузить свойства");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [notices]);
 
   useEffect(() => {
     void load();
@@ -286,10 +298,11 @@ export default function PropertiesPage() {
       }));
   }, [filteredProperties]);
 
-  const dirtyCount = useMemo(
-    () => Object.values(rows).filter((row) => row.dirty && !row.saving).length,
-    [rows],
-  );
+  const activeFilters = [...typeFilter, ...tagFilter.map(tagLabel)];
+  const dirtyKeys = Object.keys(rows).filter((key) => rows[key].dirty && !rows[key].saving);
+  const singleHiddenKey = dirtyKeys.length === 1 && !filteredProperties.some((p) => p.key === dirtyKeys[0])
+    ? dirtyKeys[0] : undefined;
+  const saving = savingAll || Object.values(rows).some((row) => row.saving);
 
   const setDraft = (key: string, draft: unknown) => {
     const property = propertiesRef.current.find((p) => p.key === key);
@@ -316,7 +329,7 @@ export default function PropertiesPage() {
     try {
       parsed = parseValueForSave(property, draft);
     } catch {
-      message.error(`Невалидный JSON для ${property.key}`);
+      notices.error(`Невалидный JSON для ${property.key}`);
       return false;
     }
 
@@ -353,17 +366,17 @@ export default function PropertiesPage() {
           },
         };
       });
-      message.success(`Сохранено: ${property.key}`);
+      notices.success(`Сохранено: ${property.key}`);
       return true;
     } catch (err) {
-      message.error(err instanceof ApiError ? err.message : "Ошибка сохранения");
+      notices.error(err instanceof ApiError ? err.message : "Ошибка сохранения");
       setRows((prev) => ({
         ...prev,
         [key]: { ...prev[key], saving: false },
       }));
       return false;
     }
-  }, []);
+  }, [notices]);
 
   const saveAllDirty = async () => {
     const keys = propertiesRef.current
@@ -387,58 +400,88 @@ export default function PropertiesPage() {
 
   return (
     <PageLayout
-      title="Properties"
+      title={locale === "ru" ? "Настройки" : "Properties"}
       subtitle="Runtime-настройки приложения"
       actions={
-        <Space>
-          {dirtyCount > 0 ? (
+        <Space wrap>
+          {savingAll || dirtyKeys.length > 1 || singleHiddenKey ? (
             <Button
               type="primary"
-              icon={<SaveOutlined />}
+              icon={<SaveOutlined aria-hidden />}
               loading={savingAll}
+              disabled={loading}
+              aria-label={singleHiddenKey && !savingAll ? `Сохранить ${singleHiddenKey}` : undefined}
               onClick={() => void saveAllDirty()}
             >
-              Сохранить всё ({dirtyCount})
+              {savingAll ? "Сохраняем…" : singleHiddenKey ? "Сохранить изменение" : `Сохранить всё (${dirtyKeys.length})`}
             </Button>
           ) : null}
-          <Button icon={<ReloadOutlined />} onClick={() => void load()} loading={loading}>
+          <Button icon={<ReloadOutlined aria-hidden />} onClick={() => void load()} loading={loading} disabled={saving}>
             Обновить
           </Button>
         </Space>
       }
     >
+      {noticeContext}
       <section className="properties-editor" aria-label="Runtime-настройки">
         <header className="properties-editor__toolbar">
-          <Input.Search
+          <Input
             allowClear
-            placeholder="Поиск по ключу, описанию, тегу…"
+            prefix={<SearchOutlined aria-hidden />}
+            aria-label="Поиск по ключу, описанию или тегу"
+            placeholder="Поиск настроек"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="properties-editor__search"
           />
-          <Select
-            mode="multiple"
-            allowClear
-            placeholder="Тип"
-            value={typeFilter}
-            onChange={setTypeFilter}
-            options={ALL_TYPES.map((type) => ({ label: type, value: type }))}
-            className="properties-editor__type-filter"
-            maxTagCount="responsive"
-          />
-          <Select
-            mode="multiple"
-            allowClear
-            placeholder="Тег"
-            value={tagFilter}
-            onChange={setTagFilter}
-            options={allTags.map((tag) => ({ label: tagLabel(tag), value: tag }))}
-            className="properties-editor__tag-filter"
-            maxTagCount="responsive"
-          />
+          <Button
+            className="properties-editor__filter-toggle"
+            icon={<FilterOutlined aria-hidden />}
+            aria-expanded={filtersOpen}
+            aria-controls={filtersOpen ? "properties-filter-fields" : undefined}
+            onClick={() => setFiltersOpen((open) => !open)}
+          >
+            Фильтры
+          </Button>
           <span className="properties-editor__result-count" aria-live="polite">
             {filteredProperties.length} из {properties.length}
           </span>
+          {filtersOpen || activeFilters.length > 0 ? (
+            <div className="properties-editor__filters">
+              {filtersOpen ? (
+                <div className="properties-editor__filter-fields" id="properties-filter-fields">
+                  <Select
+                    mode="multiple"
+                    allowClear
+                    aria-label="Тип"
+                    placeholder="Все типы"
+                    value={typeFilter}
+                    onChange={setTypeFilter}
+                    options={ALL_TYPES.map((type) => ({ label: type, value: type }))}
+                  />
+                  <Select
+                    mode="multiple"
+                    allowClear
+                    aria-label="Тег"
+                    placeholder="Все теги"
+                    value={tagFilter}
+                    onChange={setTagFilter}
+                    options={allTags.map((tag) => ({ label: tagLabel(tag), value: tag }))}
+                  />
+                </div>
+              ) : (
+                <span className="properties-editor__filter-values">{activeFilters.join(" · ")}</span>
+              )}
+              {activeFilters.length > 0 ? (
+                <Button type="link" className="properties-editor__reset" onClick={() => {
+                  setTypeFilter([]);
+                  setTagFilter([]);
+                }}>
+                  Сбросить фильтры
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
         </header>
 
         <div className="properties-editor__content" aria-busy={loading}>
@@ -462,7 +505,7 @@ export default function PropertiesPage() {
                         key={property.key}
                         property={property}
                         row={row}
-                        savingAll={savingAll}
+                        saveDisabled={savingAll || loading}
                         onChange={(value) => setDraft(property.key, value)}
                         onSave={() => void saveProperty(property.key)}
                         onOpenTextarea={() => setTextareaKey(property.key)}
@@ -482,7 +525,7 @@ export default function PropertiesPage() {
           title={textareaProperty.key}
           description={textareaProperty.description}
           value={valueAsString(textareaRow.draft)}
-          saving={textareaRow.saving || savingAll}
+          saving={textareaRow.saving || savingAll || loading}
           onClose={() => setTextareaKey(null)}
           onSave={(next) => {
             setTextareaKey(null);

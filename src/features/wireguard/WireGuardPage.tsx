@@ -37,11 +37,13 @@ import type {
   WireGuardRelay,
 } from "./types";
 import WireGuardCredentialsModal from "./WireGuardCredentialsModal";
+import WireGuardDiagnostics from "./WireGuardDiagnostics";
 import WireGuardDisclosure from "./WireGuardDisclosure";
 import WireGuardExitHealthChart from "./WireGuardExitHealthChart";
 import WireGuardPeerMetricsDrawer from "./WireGuardPeerMetricsDrawer";
 import WireGuardPeerOrganizer from "./WireGuardPeerOrganizer";
 import WireGuardRoutingOverview from "./WireGuardRoutingOverview";
+import { relayHealth, relativeTime, routingHealth } from "./wireGuardHealth";
 import "./wireguard.css";
 
 const POLL_INTERVAL_MS = 3_000;
@@ -163,23 +165,6 @@ function date(value: string | null): string {
   return value ? new Date(value).toLocaleString("ru-RU") : "—";
 }
 
-function relativeTime(value: string | null, now = Date.now()): string {
-  if (!value) return "данных ещё нет";
-  const seconds = Math.max(0, Math.round((now - new Date(value).getTime()) / 1000));
-  if (seconds < 10) return "только что";
-  if (seconds < 60) return `${seconds} сек. назад`;
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes} мин. назад`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours} ч. назад`;
-  const days = Math.floor(hours / 24);
-  if (days < 30) return `${days} дн. назад`;
-  const months = Math.floor(days / 30);
-  if (months < 12) return `${months} мес. назад`;
-  const years = Math.floor(days / 365);
-  return `${years} г. назад`;
-}
-
 function normalizePeerOrder(items: WireGuardPeer[]): WireGuardPeer[] {
   return items.map((peer, sortOrder) => ({ ...peer, sortOrder }));
 }
@@ -191,33 +176,6 @@ function peerPresence(peer: WireGuardPeer, now: number): { label: string; tone: 
     return { label: "Онлайн", tone: "online" };
   }
   return { label: relativeTime(peer.latestHandshakeAt, now), tone: "idle" };
-}
-
-function relayHealth(relay: WireGuardRelay): { label: string; tone: string } {
-  switch (relay.status) {
-    case "READY": return { label: "VPN работает", tone: "online" };
-    case "DEGRADED":
-      return relay.exitHealth?.activeExit === "secondary"
-        ? { label: "VPN работает через резерв", tone: "warning" }
-        : { label: "VPN работает с ограничениями", tone: "warning" };
-    case "DOWN": return { label: "VPN не работает", tone: "error" };
-    case "SYNCING": return { label: "VPN синхронизируется", tone: "syncing" };
-    case "STALE": return { label: "VPN: агент не отвечает", tone: "error" };
-    default: return { label: "VPN ждёт агента", tone: "idle" };
-  }
-}
-
-function routingHealth(relay: WireGuardRelay, now = Date.now()): { label: string; tone: string } {
-  if (relay.status === "STALE") return { label: "Маршрутизация недоступна", tone: "error" };
-  if (relay.routingHealthy === false) return { label: "Маршрутизация не работает", tone: "error" };
-  if (!relay.routingCheckedAt || now - new Date(relay.routingCheckedAt).getTime() > 45_000) {
-    return { label: "Маршрутизация недоступна", tone: "error" };
-  }
-  if (relay.routingHealthy !== true) return { label: "Маршрутизация настраивается", tone: "syncing" };
-  if (relay.routingMode === "RU_DIRECT_AWG_DEFAULT") {
-    return { label: "Маршрутизация работает", tone: "online" };
-  }
-  return { label: "Маршрутизация по странам выключена", tone: "idle" };
 }
 
 function compactNumber(value: number): string {
@@ -779,7 +737,7 @@ function RelayDashboard({ relay, onDelete, onAgentToken }: {
     return (
       <WireGuardDisclosure
         name={peer.name}
-        status={presence.tone === "idle" && peer.latestHandshakeAt ? "Без активности" : presence.label}
+        status={presence.label}
         tone={presence.tone}
       >
         {fields}
@@ -794,97 +752,100 @@ function RelayDashboard({ relay, onDelete, onAgentToken }: {
       <section className="wireguard-page" aria-label="Состояние VPN">
         {selected ? (
           <>
-            <header className="wireguard-status-strip">
-              {(() => {
-                const health = relayHealth(selected);
-                return (
-                  <span className={`wireguard-status wireguard-status--${health.tone}`}>
-                    <i aria-hidden="true" /> {health.label}
-                  </span>
-                );
-              })()}
-              {(() => {
-                const health = routingHealth(selected, now);
-                return (
-                  <span className={`wireguard-status wireguard-status--${health.tone}`}>
-                    <i aria-hidden="true" /> {health.label}
-                  </span>
-                );
-              })()}
-              <span className="wireguard-updated">Обновлено {relativeTime(selected.lastSeenAt, now)}</span>
-            </header>
-
-            {selected.routeQuality ? (
-              <div className="wireguard-quality-strip" aria-label="Качество маршрутов">
-                {([
-                  ["Internal", selected.routeQuality.direct],
-                  ["External", selected.routeQuality.veesp],
-                ] as const).map(([name, probe]) => {
-                  const label = routeQualityLabel(name, probe.packetLossPercent, probe.averageRttMs);
+            <WireGuardDiagnostics compact={compact} relay={selected} now={now} loadFailure={loadFailure}>
+              <header className="wireguard-status-strip">
+                {(() => {
+                  const health = relayHealth(selected);
                   return (
-                    <span
-                      key={name}
-                      className={`wireguard-quality wireguard-quality--${routeQualityTone(probe.packetLossPercent)}`}
-                      aria-label={label}
-                      title={`Проверка ${probe.target} · ${relativeTime(selected.routeQuality?.measuredAt ?? null, now)}`}
-                    >
-                      <i aria-hidden="true" />
-                      <b>{name}</b>
-                      <span>{compactNumber(probe.packetLossPercent)}% потерь</span>
-                      <span>{probe.averageRttMs === null ? "RTT —" : `${compactNumber(probe.averageRttMs)} мс`}</span>
+                    <span className={`wireguard-status wireguard-status--${health.tone}`}>
+                      <i aria-hidden="true" /> {health.label}
                     </span>
                   );
-                })}
-              </div>
-            ) : (
-              <div className="wireguard-quality-pending">Проверка качества маршрутов накапливается</div>
-            )}
+                })()}
+                {(() => {
+                  const health = routingHealth(selected, now);
+                  return (
+                    <span className={`wireguard-status wireguard-status--${health.tone}`}>
+                      <i aria-hidden="true" /> {health.label}
+                    </span>
+                  );
+                })()}
+                <span className="wireguard-updated">Обновлено {relativeTime(selected.lastSeenAt, now)}</span>
+              </header>
 
-            <WireGuardRoutingOverview
-              health={selected.exitHealth}
-              compact={compact}
-              now={now}
-              preference={selected.exitPreference}
-              pending={exitPreferencePending}
-              applying={selected.appliedRevision !== selected.desiredRevision}
-              onPreferenceChange={client === "WireGuard" ? changeExitPreference : undefined}
-            />
-            <WireGuardExitHealthChart history={exitHealthHistory} />
+              {selected.routeQuality ? (
+                <div className="wireguard-quality-strip" aria-label="Качество маршрутов">
+                  {([
+                    ["Internal", selected.routeQuality.direct],
+                    ["External", selected.routeQuality.veesp],
+                  ] as const).map(([name, probe]) => {
+                    const label = routeQualityLabel(name, probe.packetLossPercent, probe.averageRttMs);
+                    return (
+                      <span
+                        key={name}
+                        className={`wireguard-quality wireguard-quality--${routeQualityTone(probe.packetLossPercent)}`}
+                        aria-label={label}
+                        title={`Проверка ${probe.target} · ${relativeTime(selected.routeQuality?.measuredAt ?? null, now)}`}
+                      >
+                        <i aria-hidden="true" />
+                        <b>{name}</b>
+                        <span>{compactNumber(probe.packetLossPercent)}% потерь</span>
+                        <span>{probe.averageRttMs === null ? "RTT —" : `${compactNumber(probe.averageRttMs)} мс`}</span>
+                      </span>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="wireguard-quality-pending">Проверка качества маршрутов накапливается</div>
+              )}
 
-            <section className="wireguard-traffic-overview" aria-label="Суммарный трафик VPN">
-              <div className="wireguard-traffic-overview__values">
-                <span className="wireguard-peer__traffic-value">
-                  <span
-                    className="wireguard-traffic wireguard-traffic--download"
-                    aria-label={`Суммарная скорость скачивания ${speed(totals.downloadSpeed)}`}
-                  >
-                    <b aria-hidden="true">↓</b> {speed(totals.downloadSpeed)}
-                  </span>
-                  <small aria-label={`Скачано всеми устройствами за ${trafficRangeLabel(trafficRange)} ${bytes(totals.downloadBytes)}`}>
-                    {bytes(totals.downloadBytes)} за {trafficRangeLabel(trafficRange)}
-                  </small>
-                </span>
-                <span className="wireguard-peer__traffic-value">
-                  <span
-                    className="wireguard-traffic wireguard-traffic--upload"
-                    aria-label={`Суммарная скорость отдачи ${speed(totals.uploadSpeed)}`}
-                  >
-                    <b aria-hidden="true">↑</b> {speed(totals.uploadSpeed)}
-                  </span>
-                  <small aria-label={`Отдано всеми устройствами за ${trafficRangeLabel(trafficRange)} ${bytes(totals.uploadBytes)}`}>
-                    {bytes(totals.uploadBytes)} за {trafficRangeLabel(trafficRange)}
-                  </small>
-                </span>
-              </div>
-              <Segmented<WireGuardPeerMetricsRange>
-                value={trafficRange}
-                options={trafficRangeOptions}
-                onChange={setTrafficRange}
-                aria-label="Период трафика на главном экране"
+              <WireGuardRoutingOverview
+                health={selected.exitHealth}
+                compact={compact}
+                now={now}
+                preference={selected.exitPreference}
+                pending={exitPreferencePending}
+                applying={selected.appliedRevision !== selected.desiredRevision}
+                onPreferenceChange={client === "WireGuard" ? changeExitPreference : undefined}
               />
-            </section>
+              <WireGuardExitHealthChart history={exitHealthHistory} />
+
+              <section className="wireguard-traffic-overview" aria-label="Суммарный трафик VPN">
+                <div className="wireguard-traffic-overview__values">
+                  <span className="wireguard-peer__traffic-value">
+                    <span
+                      className="wireguard-traffic wireguard-traffic--download"
+                      aria-label={`Суммарная скорость скачивания ${speed(totals.downloadSpeed)}`}
+                    >
+                      <b aria-hidden="true">↓</b> {speed(totals.downloadSpeed)}
+                    </span>
+                    <small aria-label={`Скачано всеми устройствами за ${trafficRangeLabel(trafficRange)} ${bytes(totals.downloadBytes)}`}>
+                      {bytes(totals.downloadBytes)} за {trafficRangeLabel(trafficRange)}
+                    </small>
+                  </span>
+                  <span className="wireguard-peer__traffic-value">
+                    <span
+                      className="wireguard-traffic wireguard-traffic--upload"
+                      aria-label={`Суммарная скорость отдачи ${speed(totals.uploadSpeed)}`}
+                    >
+                      <b aria-hidden="true">↑</b> {speed(totals.uploadSpeed)}
+                    </span>
+                    <small aria-label={`Отдано всеми устройствами за ${trafficRangeLabel(trafficRange)} ${bytes(totals.uploadBytes)}`}>
+                      {bytes(totals.uploadBytes)} за {trafficRangeLabel(trafficRange)}
+                    </small>
+                  </span>
+                </div>
+                <Segmented<WireGuardPeerMetricsRange>
+                  value={trafficRange}
+                  options={trafficRangeOptions}
+                  onChange={setTrafficRange}
+                  aria-label="Период трафика на главном экране"
+                />
+              </section>
+            </WireGuardDiagnostics>
 
             <WireGuardPeerOrganizer
+              compact={compact}
               categories={categories}
               peers={peers}
               peerOrderPending={peerOrderPending}

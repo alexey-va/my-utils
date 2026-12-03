@@ -3,6 +3,7 @@ import { Routes, Route, Navigate, Link, createPath, useLocation } from "react-ro
 import { Button, Result } from "antd";
 import { refreshSession } from "../api/client";
 import { isLoggedIn, removeLegacySession, subscribeToSession } from "../auth/session";
+import { useStoredUser } from "../auth/useStoredUser";
 import LoginPage from "../features/auth/LoginPage";
 import { appFeatures } from "../config/features";
 import { PATH_ACCOUNT, PATH_LOGIN, PATH_REGISTER } from "../config/paths";
@@ -11,7 +12,7 @@ import { useAppLocale } from "../shared/appLocale";
 import ModuleStatus from "../shared/components/ModuleStatus";
 import { lazySection } from "../shared/lazySection";
 import AuthNotice from "./AuthNotice";
-import { loginPathWithRedirect } from "./authNavigation";
+import { loginPathWithRedirect, rememberSection } from "./authNavigation";
 import RequireAuth from "./RequireAuth";
 import RequireAdmin from "./RequireAdmin";
 
@@ -34,6 +35,12 @@ function FeatureRoute({
   requiresAuth?: boolean;
   requiresAdmin?: boolean;
 }) {
+  const { pathname } = useLocation();
+  const user = useStoredUser();
+  useEffect(() => {
+    if (user) rememberSection(user, pathname);
+  }, [pathname, user]);
+
   let page = <Page />;
   if (requiresAdmin) {
     page = <RequireAdmin>{page}</RequireAdmin>;
@@ -174,7 +181,9 @@ export default function AppRoutes() {
                   ) : null;
                 })}
                 {aliases?.map((alias) => (
-                  <Route key={`${id}-${alias}`} path={alias} element={<Navigate to={path} replace />} />
+                  <Route key={`${id}-${alias}`} path={alias} element={
+                    <Navigate to={{ pathname: path, search: location.search, hash: location.hash }} replace />
+                  } />
                 ))}
               </Route>
             );

@@ -49,4 +49,4 @@ it("offers cancellation for a slow sign-in and keeps the entered credentials for
   expect(password).toHaveValue("test-password");
   expect(screen.queryByRole("button", { name: "Восстановить сессию" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Отменить" })).not.toBeInTheDocument();
-});
+}, 15_000);

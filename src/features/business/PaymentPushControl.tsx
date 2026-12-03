@@ -3,6 +3,7 @@ import { Switch } from "antd";
 import { enablePaymentPush, preparePaymentPush, removePaymentPushEndpoint, type PaymentPushDevice } from "./paymentPush";
 
 const label = "Уведомления о поступлениях";
+const visibleLabel = <span>Уведомления<span className="business-push__purpose"> о поступлениях</span></span>;
 
 export default function PaymentPushControl() {
   const [device, setDevice] = useState<PaymentPushDevice | "install" | "failed" | null>(null);
@@ -64,7 +65,10 @@ export default function PaymentPushControl() {
   }
 
   if (!device) return null;
-  if (device === "install") return <span className="business-push business-push__hint">Для уведомлений о поступлениях добавьте My Utils на экран «Домой» через меню «Поделиться» и откройте с иконки.</span>;
+  if (device === "install") return <details className="business-push business-push--install">
+    <summary aria-label={label}>{visibleLabel}</summary>
+    <p className="business-push__hint">Добавьте My Utils на экран «Домой» через меню «Поделиться» и откройте с иконки.</p>
+  </details>;
   if (device === "failed") return <span className="business-push business-push__hint" role="status">Не удалось загрузить настройки уведомлений. <button className="business-push__retry" onClick={() => { setDevice(null); setRevision(value => value + 1); }}>Повторить</button></span>;
 
   const blocked = denied && !device.subscription;
@@ -73,7 +77,7 @@ export default function PaymentPushControl() {
     <label htmlFor={id} className="business-push__switch" title="Показывать на этом устройстве сумму поступления и баланс счёта">
       <Switch id={id} size="small" aria-label={label} aria-describedby={hint || pendingRemoval ? `${id}-hint` : undefined}
         checked={!!device.subscription} loading={busy} disabled={busy || blocked} onChange={toggle} />
-      {label}
+      {visibleLabel}
     </label>
     {(hint || pendingRemoval) && <span id={`${id}-hint`} className="business-push__hint" role="status">{hint || <>Уведомления выключены на устройстве. Сервер не подтвердил отключение. <button className="business-push__retry" disabled={busy} onClick={async () => {
       setBusy(true);

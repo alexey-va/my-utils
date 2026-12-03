@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { apiClient } from "./api";
+import { apiEndpoints } from "./api/endpoints";
 import { clearSession, getSessionSnapshot, storeSession } from "./auth/session";
 import { authProvider } from "./providers/authProvider";
 
@@ -82,7 +83,8 @@ describe("App authentication", () => {
   }, 15_000);
 
   it("returns an expired session to its original protected URL after sign in", async () => {
-    window.history.replaceState({}, "", "/wireguard?view=peers#device");
+    const target = "/wireguard?view=peers&name=A%26B#device";
+    window.history.replaceState({}, "", target);
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 401 })));
     vi.spyOn(apiClient, "post").mockResolvedValue({
       token: "signed-token",
@@ -100,12 +102,45 @@ describe("App authentication", () => {
       target: { value: "secret" },
     });
     expect(window.location.pathname).toBe("/login");
-    expect(new URLSearchParams(window.location.search).get("to")).toBe("/wireguard?view=peers#device");
+    expect(new URLSearchParams(window.location.search).get("to")).toBe(target);
     fireEvent.submit(screen.getByLabelText("Password").closest("form")!);
 
     await waitFor(() => expect(window.location.pathname).toBe("/wireguard"), { timeout: 10_000 });
-    expect(window.location.search + window.location.hash).toBe("?view=peers#device");
+    expect(window.location.pathname + window.location.search + window.location.hash).toBe(target);
     expect(await screen.findByRole("menuitem", { name: /VPN/ }, { timeout: 10_000 })).toBeInTheDocument();
+  }, 15_000);
+
+  it("returns through the guest menu to the last section after a full logout and login", async () => {
+    storeSession(admin, "active-token");
+    window.history.replaceState({}, "", "/properties?filter=test#row");
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url === apiEndpoints.auth.login) return renewed();
+      if (url === apiEndpoints.auth.logout) return new Response(null, { status: 204 });
+      if (url === apiEndpoints.admin.settings) return Response.json([]);
+      return new Response(null, { status: 404 });
+    }));
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "Properties" }, { timeout: 10_000 })).toBeVisible();
+    expect(localStorage.getItem(`my-utils.last-section.${admin.id}`)).toBe("/properties");
+
+    fireEvent.click(screen.getByRole("button", { name: "Logout" }));
+    await waitFor(() => {
+      expect(screen.getByRole("link", { name: "Sign in to your account" })).toHaveAttribute("href", "/login");
+    }, { timeout: 10_000 });
+    expect(window.location.pathname).toBe("/");
+    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+    const menu = await screen.findByRole("dialog", { name: "Menu" });
+    fireEvent.click(within(menu).getByRole("button", { name: "Sign in" }));
+    const username = await screen.findByLabelText("Username or email", {}, { timeout: 10_000 });
+    expect(window.location.pathname + window.location.search).toBe("/login");
+
+    fireEvent.change(username, { target: { value: admin.username } });
+    const password = screen.getByLabelText("Password");
+    fireEvent.change(password, { target: { value: "test-password" } });
+    fireEvent.submit(password.closest("form")!);
+
+    expect(await screen.findByRole("heading", { name: "Properties" }, { timeout: 10_000 })).toBeVisible();
+    expect(window.location.pathname + window.location.search + window.location.hash).toBe("/properties");
   }, 15_000);
 
   it("offers manual sign-in after a recovery outage and lets an offline sign-in failure be retried", async () => {

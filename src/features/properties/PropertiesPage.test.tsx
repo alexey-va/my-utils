@@ -46,9 +46,8 @@ const telegramProperty: RuntimeProperty = {
 afterEach(cleanup);
 
 beforeEach(() => {
-  vi.clearAllMocks();
-  api.fetchProperties.mockResolvedValue([modelProperty, telegramProperty]);
-  api.updateProperty.mockImplementation(async (key: string, value: unknown) => ({
+  api.fetchProperties.mockReset().mockResolvedValue([modelProperty, telegramProperty]);
+  api.updateProperty.mockReset().mockImplementation(async (key: string, value: unknown) => ({
     ...(key === modelProperty.key ? modelProperty : telegramProperty),
     value,
   }));
@@ -66,6 +65,7 @@ describe("PropertiesPage", () => {
 
     const modelInput = screen.getByDisplayValue("openai/gpt-5.6-terra-pro");
     fireEvent.change(modelInput, { target: { value: "openai/gpt-5.6-terra" } });
+    expect(screen.getAllByRole("button", { name: /Сохранить/ })).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Сохранить openrouter.model" }));
 
     await waitFor(() => {
@@ -79,14 +79,87 @@ describe("PropertiesPage", () => {
   it("filters the flat list without hiding the result count", async () => {
     render(<PropertiesPage />);
 
-    const search = await screen.findByPlaceholderText(
-      "Поиск по ключу, описанию, тегу…",
-    );
+    const search = await screen.findByRole("textbox", { name: /Поиск/ });
     fireEvent.change(search, { target: { value: "retry-count" } });
 
     expect(screen.queryByText("openrouter.model")).not.toBeInTheDocument();
     expect(screen.getByText("telegram.retry-count")).toBeInTheDocument();
     expect(screen.getByText("1 из 2")).toBeInTheDocument();
+  });
+
+  it("discloses secondary filters and keeps an active selection visible and clearable", async () => {
+    render(<PropertiesPage />);
+    await screen.findByText("2 из 2");
+    const toggle = screen.getByRole("button", { name: "Фильтры" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+
+    fireEvent.click(toggle);
+    expect(screen.getByRole("combobox", { name: "Тип" })).toBeInTheDocument();
+    const tag = screen.getByRole("combobox", { name: "Тег" });
+    fireEvent.mouseDown(tag);
+    fireEvent.keyDown(tag, { key: "Enter", keyCode: 13 });
+    await screen.findByText("1 из 2");
+    fireEvent.click(toggle);
+
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    expect(screen.getByText("Agent / OpenRouter", { selector: ".properties-editor__filter-values" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Сбросить фильтры" }));
+    expect(screen.getByText("2 из 2")).toBeVisible();
+  });
+
+  it("keeps a single filtered-out change reachable", async () => {
+    render(<PropertiesPage />);
+    const model = await screen.findByDisplayValue(modelProperty.value as string);
+    fireEvent.change(model, { target: { value: "draft/model" } });
+    fireEvent.change(screen.getByRole("textbox", { name: /Поиск/ }), { target: { value: "retry-count" } });
+
+    expect(screen.queryByText("openrouter.model")).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /Сохранить/ })).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Сохранить openrouter.model" }));
+    await waitFor(() => expect(api.updateProperty).toHaveBeenCalledWith(modelProperty.key, "draft/model"));
+  });
+
+  it("retains the failed draft after a partial bulk save and refreshes clean fields", async () => {
+    api.updateProperty.mockRejectedValueOnce(new Error("Temporary failure"));
+    render(<PropertiesPage />);
+    const model = await screen.findByDisplayValue(modelProperty.value as string);
+    const retries = screen.getByRole("spinbutton", { name: telegramProperty.key });
+    fireEvent.change(model, { target: { value: "draft/model" } });
+    fireEvent.change(retries, { target: { value: "5" } });
+    fireEvent.click(screen.getByRole("button", { name: "Сохранить всё (2)" }));
+
+    await waitFor(() => expect(api.updateProperty).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByRole("button", { name: /Сохраняем|Сохранить всё/ })).not.toBeInTheDocument());
+    expect(await screen.findByText("Ошибка сохранения")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Сохранить telegram.retry-count" })).not.toBeInTheDocument();
+
+    api.fetchProperties.mockResolvedValueOnce([modelProperty, { ...telegramProperty, value: 7 }]);
+    fireEvent.click(screen.getByRole("button", { name: "Обновить" }));
+    await screen.findByDisplayValue("7");
+    expect(model).toHaveValue("draft/model");
+    fireEvent.click(screen.getByRole("button", { name: "Сохранить openrouter.model" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: /Сохранить/ })).not.toBeInTheDocument());
+  }, 15_000);
+
+  it.each([undefined, "Первая\nВторая"])("reconciles an open multiline editor with a refresh (draft %s)", async (draft) => {
+    const prompt = { ...modelProperty, editor: "TEXTAREA" as const, key: "agent.prompt", value: "Старая версия" };
+    let finishRefresh!: (list: RuntimeProperty[]) => void;
+    const refresh = new Promise<RuntimeProperty[]>((resolve) => { finishRefresh = resolve; });
+    api.fetchProperties.mockResolvedValue([prompt]);
+    render(<PropertiesPage />);
+
+    await screen.findByText("Старая версия");
+    const reload = await screen.findByRole("button", { name: "Обновить" });
+    api.fetchProperties.mockReturnValueOnce(refresh);
+    fireEvent.click(reload);
+    fireEvent.click(screen.getByRole("button", { name: /Открыть редактор/ }));
+    const editor = screen.getByRole("textbox", { name: prompt.key });
+    if (draft) fireEvent.change(editor, { target: { value: draft } });
+    const updated = "Новая версия с сервера";
+    finishRefresh([{ ...prompt, value: updated }]);
+    await screen.findByText(updated, { selector: ".properties-editor__textarea-preview" });
+    expect(editor).toHaveValue(draft ?? updated);
   });
 
   it("keeps a draft edited while its previous save is pending", async () => {

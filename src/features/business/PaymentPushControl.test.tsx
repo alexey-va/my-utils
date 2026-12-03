@@ -89,7 +89,10 @@ describe("Payment push on this device", () => {
     expect(first.container).toBeEmptyDOMElement();
     first.unmount();
     render(<PaymentPushControl />);
-    expect(await screen.findByText(/добавьте My Utils на экран «Домой»/)).toBeInTheDocument();
+    const hint = await screen.findByText(/Добавьте My Utils на экран «Домой»/);
+    expect(hint).not.toBeVisible();
+    fireEvent.click(screen.getByLabelText(label, { selector: "summary" }));
+    expect(hint).toBeVisible();
     expect(screen.queryByRole("switch")).toBeNull();
     expect(worker.register).not.toHaveBeenCalled();
   });
