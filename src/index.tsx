@@ -5,6 +5,7 @@ import "./index.css";
 import "./design/workspace.css";
 
 import App from "./App";
+import { registerAppWorker } from "./shared/appWorker";
 
 // A phone can resume a document that still points to a chunk removed by a deploy.
 window.addEventListener("vite:preloadError", (event) => {
@@ -32,3 +33,9 @@ root.render(
     <App />
   </React.StrictMode>
 );
+
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  void registerAppWorker().then(({ active }) => active?.postMessage("prepare-app-shell")).catch(() => {
+    // Storage and service workers are optional. The online application is already running.
+  });
+}

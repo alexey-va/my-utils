@@ -34,21 +34,57 @@
       content="My Utils — тренировки, здоровье и личные инструменты"
     />
     <title>My Utils</title>
+    <style>
+      #startup {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 12px;
+        padding: 20px;
+        background: var(--linear-canvas, #111214);
+        color: var(--linear-ink-secondary, #d4d4d8);
+        font: 500 16px/1.5 system-ui, sans-serif;
+        text-align: center;
+      }
+      [data-theme="blue"] #startup { background: #0d1522; }
+      [data-theme="violet"] #startup { background: #171320; }
+      [data-theme="light"] #startup { background: #f3f4f7; color: #42495b; }
+      #startup button {
+        padding: 8px 18px;
+        min-height: 44px;
+        border: 1px solid currentColor;
+        border-radius: 8px;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+      }
+    </style>
   </head>
   <body>
-    <noscript>You need to enable JavaScript to run this app.</noscript>
-    <div id="root"></div>
-    <script type="module" src="/src/index.tsx"></script>
-
-    <!--
-      This HTML file is a template.
-      If you open it directly in the browser, you will see an empty page.
-
-      You can add webfonts, meta tags, or analytics to this file.
-      The build step will place the bundled scripts into the <body> tag.
-
-      To begin the development, run `npm dev` or `yarn start`.
-      To create a production bundle, use `npm run build` or `yarn build`.
-    -->
+    <noscript><style>#startup { display: none; }</style>You need to enable JavaScript to run this app.</noscript>
+    <div id="root">
+      <main id="startup" lang="ru">
+        <span id="startup-status" role="status">Загружаем My Utils…</span>
+        <button id="startup-retry" type="button" hidden>Повторить</button>
+      </main>
+    </div>
+    <script>
+      const retry = document.getElementById("startup-retry");
+      retry.addEventListener("click", () => window.location.reload());
+      window.setTimeout(() => { retry.hidden = false; }, 8000);
+    </script>
+    <script type="module">
+      // Keep the first paint independent of the application's stylesheets and modules.
+      import("/src/index.tsx").catch(() => {
+        const status = document.getElementById("startup-status");
+        if (status) {
+          status.textContent = "Не удалось загрузить My Utils.";
+          document.getElementById("startup-retry").hidden = false;
+        }
+      });
+    </script>
   </body>
 </html>

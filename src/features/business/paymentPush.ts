@@ -1,8 +1,7 @@
 import { apiClient } from "../../api/client";
 import { apiEndpoints } from "../../api/endpoints";
 import { ApiError } from "../../api/errors";
-
-const WORKER_PATH = "/push-worker.js";
+import { APP_WORKER_PATH, registerAppWorker } from "../../shared/appWorker";
 
 export type PaymentPushDevice = {
   manager: PushManager;
@@ -44,8 +43,7 @@ export async function preparePaymentPush(signal: AbortSignal): Promise<PaymentPu
   if (!publicKey) throw new Error("Missing application server key");
   if (install) return "install";
   signal.throwIfAborted();
-  await navigator.serviceWorker.register(WORKER_PATH);
-  const { pushManager: manager } = await navigator.serviceWorker.ready;
+  const { pushManager: manager } = await registerAppWorker();
   let subscription = await manager.getSubscription();
   signal.throwIfAborted();
   if (subscription) {
@@ -82,7 +80,7 @@ export async function unsubscribeBusinessPushOnLogout(): Promise<void> {
   const timeout = AbortSignal.timeout(1500);
   async function revoke() {
     const registration = await navigator.serviceWorker.getRegistration("/");
-    if (registration?.active?.scriptURL !== new URL(WORKER_PATH, location.origin).href) return;
+    if (registration?.active?.scriptURL !== new URL(APP_WORKER_PATH, location.origin).href) return;
     const subscription = await registration.pushManager.getSubscription();
     if (!timeout.aborted) await subscription?.unsubscribe();
   }

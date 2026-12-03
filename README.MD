@@ -32,7 +32,11 @@ coverage are shown separately: an unknown payment state is never displayed as
 a confirmed unpaid debt. See [docs/BUSINESS.md](docs/BUSINESS.md).
 
 Install My Utils from your browser's home screen or app installation menu.
-The app loads the latest version on launch. It also checks for updates on
+The app requests the latest version on launch. After one online visit has
+prepared the static interface, it can reopen that interface when the network
+fails or takes over three seconds. Only the common HTML and the build's JS and
+CSS are saved. Sign-in, workouts and private tools still use the live API.
+The app also checks for updates on
 resume, on reconnect and every five minutes while visible. After form input,
 it defers the update until you leave the current page or relaunch.
 A Secure, HttpOnly cookie restores sign-in

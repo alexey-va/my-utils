@@ -1,4 +1,6 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
@@ -17,6 +19,18 @@ export default defineConfig({
       },
       generateBundle() {
         this.emitFile({ type: "asset", fileName: "app-version.json", source: JSON.stringify({ version }) });
+      },
+      writeBundle({ dir }, bundle) {
+        if (!dir) throw new Error("Missing app shell output directory");
+        // Vite rewrites preload dependencies late in generateBundle. Hash the bytes actually served.
+        const assets = Object.keys(bundle).filter(name => /^assets\/[\w.-]+-[\w-]{8}\.(?:js|css)$/.test(name));
+        const files = Object.fromEntries(["index.html", ...assets].map(name => [
+          name === "index.html" ? "/" : "/" + name,
+          "sha256-" + createHash("sha256").update(readFileSync(resolve(dir, name))).digest("base64"),
+        ]));
+        const worker = readFileSync(new URL("./public/push-worker.js", import.meta.url), "utf8");
+        writeFileSync(resolve(dir, "push-worker.js"),
+          `${worker}\ninstallAppShell(${JSON.stringify(version)}, ${JSON.stringify(files)});\n`);
       },
     },
   ],
