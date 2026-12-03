@@ -1,5 +1,5 @@
-import { apiClient } from "../../api";
 import { apiEndpoints } from "../../api/endpoints";
+import { readWorkoutData } from "../../api/workoutRead";
 import type { ExerciseProgress } from "../../api/types";
 
 let cacheGeneration = 0;
@@ -37,8 +37,7 @@ export function prefetchExerciseProgress(
   let pending = inflight.get(exerciseId);
   if (!pending) {
     const generation = cacheGeneration;
-    pending = apiClient
-      .get<ExerciseProgress>(apiEndpoints.workouts.exerciseProgress(exerciseId))
+    pending = readWorkoutData<ExerciseProgress>(apiEndpoints.workouts.exerciseProgress(exerciseId))
       .then((progress) => {
         if (generation === cacheGeneration) {
           cache.set(progress.exercise.id, progress);

@@ -28,6 +28,7 @@ type Props = {
   series: CompareSeries[];
   primary: ExerciseProgress | null;
   loading: boolean;
+  failed: boolean;
   metric: ProgressMetric;
   period: ProgressPeriod;
   onMetricChange: (metric: ProgressMetric) => void;
@@ -54,6 +55,7 @@ function WorkoutProgressPanel({
   series,
   primary,
   loading,
+  failed,
   metric,
   period,
   onMetricChange,
@@ -255,7 +257,7 @@ function WorkoutProgressPanel({
             <Spin size="small" />
           </div>
         ) : !hasChart ? (
-          <Empty description={t("progress.noSessions")} />
+          <Empty description={t(failed ? "message.progressFailed" : "progress.noSessions")} />
         ) : (
           <div className="workout-progress__chart-inner">
             <ResponsiveContainer

@@ -8,6 +8,8 @@ import { apiEndpoints } from "./endpoints";
 import type { LoginResponse } from "./types";
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
+const AUTH_REQUEST_TIMEOUT = 10_000;
+const LOGIN_REQUEST_TIMEOUT = 25_000;
 
 export type ApiRequestOptions = RequestInit & {
   /** JSON body — sets Content-Type and stringifies. */
@@ -33,6 +35,7 @@ type RefreshResult = "refreshed" | "expired" | "unavailable";
 
 let refreshPromise: Promise<RefreshResult> | null = null;
 let guestRefresh: AbortController | null = null;
+let guestRecoveryPaused = false;
 let cookieMutation: Promise<void> | null = null;
 
 const cookieMutationPaths = new Set<string>([
@@ -42,13 +45,18 @@ const cookieMutationPaths = new Set<string>([
   apiEndpoints.auth.credentials,
 ]);
 
-async function withAuthTimeout<T>(send: (controller: AbortController) => Promise<T>, signal?: AbortSignal | null) {
+async function withAuthTimeout<T>(
+  send: (controller: AbortController) => Promise<T>,
+  signal?: AbortSignal | null,
+  timeoutMs = AUTH_REQUEST_TIMEOUT,
+) {
   const controller = new AbortController();
   const cancel = () => controller.abort(signal?.reason);
   if (signal?.aborted) cancel();
   else signal?.addEventListener("abort", cancel, { once: true });
-  const timeout = window.setTimeout(() => controller.abort(), 10_000);
+  const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
+    controller.signal.throwIfAborted();
     return await send(controller);
   } finally {
     window.clearTimeout(timeout);
@@ -57,7 +65,74 @@ async function withAuthTimeout<T>(send: (controller: AbortController) => Promise
 }
 
 export function refreshSession(): Promise<RefreshResult> {
-  return cookieMutation ? Promise.resolve("unavailable") : refreshAccessToken();
+  if (cookieMutation || (guestRecoveryPaused && !getSessionSnapshot().token)) {
+    return Promise.resolve("unavailable");
+  }
+  return refreshAccessToken();
+}
+
+export function setGuestSessionRecoveryPaused(paused: boolean): void {
+  guestRecoveryPaused = paused;
+  if (paused) guestRefresh?.abort();
+}
+
+export function isLoginResponse(value: unknown): value is LoginResponse {
+  if (!value || typeof value !== "object") return false;
+  const { token, user } = value as Partial<LoginResponse>;
+  return typeof token === "string" && token.trim().length > 0
+    && !!user && typeof user === "object"
+    && typeof user.id === "string" && user.id.length > 0
+    && typeof user.username === "string" && user.username.length > 0
+    && typeof user.email === "string"
+    && (user.role === "USER" || user.role === "ADMIN")
+    && typeof user.mustChangePassword === "boolean";
+}
+
+type RestoreLoginResult = "restored" | "expired" | "unavailable" | "different-account";
+
+export function loginSessionRestoreUrl(): string | null {
+  const url = buildApiUrl(apiEndpoints.auth.refresh);
+  try {
+    return new URL(url, document.baseURI).origin === window.location.origin ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function restoreLoginSession(login: string): Promise<RestoreLoginResult> {
+  const url = loginSessionRestoreUrl();
+  const identifier = login.trim().toLowerCase();
+  const session = getSessionSnapshot();
+  if (!url || !identifier || session.token) return "unavailable";
+  guestRefresh?.abort();
+
+  return withCookieMutation(() => withAuthTimeout(async ({ signal }) => {
+    if (getSessionSnapshot() !== session) return "unavailable";
+    try {
+      const response = await fetch(url, {
+        method: "POST",
+        mode: "same-origin",
+        credentials: "same-origin",
+        redirect: "error",
+        cache: "no-store",
+        signal,
+      });
+      if (response.status === 401) return "expired";
+      if (!response.ok) return "unavailable";
+
+      const refreshed: unknown = await response.json();
+      if (signal.aborted || getSessionSnapshot() !== session || !isLoginResponse(refreshed)) {
+        return "unavailable";
+      }
+      const account = identifier.includes("@") ? refreshed.user.email : refreshed.user.username;
+      if (account.toLowerCase() !== identifier) return "different-account";
+
+      storeSession(refreshed.user, refreshed.token);
+      return "restored";
+    } catch {
+      return "unavailable";
+    }
+  }));
 }
 
 function refreshAccessToken(): Promise<RefreshResult> {
@@ -139,11 +214,18 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
     return request<T>(path, options);
   }
 
-  if (path === apiEndpoints.auth.login && !options.signal?.aborted) guestRefresh?.abort();
+  const isLogin = path === apiEndpoints.auth.login;
+  if (isLogin && !options.signal?.aborted) guestRefresh?.abort();
+  return withCookieMutation(() => withAuthTimeout(
+    ({ signal }) => request<T>(path, { ...options, signal }, true),
+    options.signal,
+    isLogin ? LOGIN_REQUEST_TIMEOUT : AUTH_REQUEST_TIMEOUT,
+  ));
+}
+
+async function withCookieMutation<T>(write: () => Promise<T>): Promise<T> {
   // Wait for earlier cookie writes, including a guest refresh whose headers already arrived.
-  const mutation = Promise.all([cookieMutation, refreshPromise]).then(() =>
-    withAuthTimeout(({ signal }) => request<T>(path, { ...options, signal }, true), options.signal),
-  );
+  const mutation = Promise.all([cookieMutation, refreshPromise]).then(write);
   const settled = mutation.then(() => undefined, () => undefined);
   cookieMutation = settled;
   try {
@@ -161,6 +243,13 @@ async function request<T>(
   changesCookie = false,
 ): Promise<T> {
   const { responseType, ...requestOptions } = options;
+  const isLogin = path === apiEndpoints.auth.login && options.method === "POST";
+  if (isLogin) {
+    requestOptions.mode = "cors";
+    requestOptions.redirect = "error";
+    requestOptions.skipAuth = true;
+  }
+
   const { response: initialResponse, accessToken } = await performRequest(path, requestOptions);
   let response = initialResponse;
   const currentToken = getSessionSnapshot().token;
@@ -174,7 +263,12 @@ async function request<T>(
   }
 
   if (!response.ok) {
-    const body = await response.text();
+    let body = "";
+    try {
+      body = await response.text();
+    } catch (error) {
+      if (!isLogin) throw error;
+    }
     let message = body || response.statusText || `Request failed (${response.status})`;
     if (body && (response.headers.get("content-type") ?? "").includes("application/json")) {
       try {
@@ -201,12 +295,16 @@ async function request<T>(
     return (await response.blob()) as T;
   }
 
-  const contentType = response.headers.get("content-type") ?? "";
-  if (contentType.includes("application/json")) {
-    return (await response.json()) as T;
+  try {
+    const contentType = response.headers.get("content-type") ?? "";
+    if (contentType.includes("application/json")) {
+      return (await response.json()) as T;
+    }
+    return (await response.text()) as T;
+  } catch (error) {
+    if (isLogin) throw new ApiError(response.status, "Could not read the sign-in response.");
+    throw error;
   }
-
-  return (await response.text()) as T;
 }
 
 export const apiClient = {

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { message } from "antd";
-import { apiClient, ApiError } from "../../api";
 import { apiEndpoints } from "../../api/endpoints";
+import { readWorkoutData } from "../../api/workoutRead";
 import type { ExerciseProgress } from "../../api/types";
 import { chartColorForIndex } from "./workoutChartColors";
 import type { CompareSeries } from "./workoutAnalytics";
@@ -10,7 +9,6 @@ import {
   getWorkoutProgressGeneration,
   prefetchExerciseProgress,
 } from "./workoutProgressCache";
-import { useWorkoutLocale } from "./workoutLocale";
 
 function progressToSeries(
   progress: ExerciseProgress,
@@ -58,9 +56,8 @@ export function useCompareProgress(
   primaryExerciseId?: string,
   refreshKey = 0,
 ) {
-  const { t } = useWorkoutLocale();
-  const tRef = useRef(t);
-  tRef.current = t;
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const cache = getWorkoutProgressCache();
   const [series, setSeries] = useState<CompareSeries[]>([]);
   const [primary, setPrimary] = useState<ExerciseProgress | null>(null);
@@ -110,6 +107,7 @@ export function useCompareProgress(
     const generationRef = fetchGenRef;
     const generation = ++generationRef.current;
     const cacheGeneration = getWorkoutProgressGeneration();
+    setFailed(false);
     if (!idsKey) {
       setSeries([]);
       setPrimary(null);
@@ -132,7 +130,7 @@ export function useCompareProgress(
       try {
         const results = await Promise.all(
           missing.map((id) =>
-            apiClient.get<ExerciseProgress>(
+            readWorkoutData<ExerciseProgress>(
               apiEndpoints.workouts.exerciseProgress(id),
             ),
           ),
@@ -147,14 +145,8 @@ export function useCompareProgress(
           cache.set(progress.exercise.id, progress);
 
         syncFromCache(ids);
-      } catch (err) {
-        if (fetchGenRef.current === generation) {
-          const text =
-            err instanceof ApiError
-              ? err.message
-              : tRef.current("message.progressFailed");
-          message.error(text);
-        }
+      } catch {
+        if (fetchGenRef.current === generation) setFailed(true);
       } finally {
         if (fetchGenRef.current === generation) {
           setInitialLoading(false);
@@ -164,12 +156,14 @@ export function useCompareProgress(
     return () => {
       ++generationRef.current;
     };
-  }, [idsKey, primaryExerciseId, syncFromCache, cache, refreshKey]);
+  }, [idsKey, primaryExerciseId, syncFromCache, cache, refreshKey, attempt]);
 
   return {
     series,
     primary,
     loading: initialLoading,
+    failed,
+    retry: () => setAttempt(value => value + 1),
     prefetchExercise,
   };
 }

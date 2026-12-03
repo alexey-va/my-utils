@@ -1,27 +1,22 @@
-import { lazy, Suspense, useEffect, useState, type ComponentType, type ReactNode } from "react";
+import { Suspense, useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { Routes, Route, Navigate, Link, createPath, useLocation } from "react-router-dom";
-import { Button, Flex, Result, Spin } from "antd";
+import { Button, Result } from "antd";
 import { refreshSession } from "../api/client";
 import { isLoggedIn, removeLegacySession, subscribeToSession } from "../auth/session";
 import LoginPage from "../features/auth/LoginPage";
 import { appFeatures } from "../config/features";
 import { PATH_ACCOUNT, PATH_LOGIN, PATH_REGISTER } from "../config/paths";
 import { useAppUpdates } from "../shared/hooks/useAppUpdates";
+import { useAppLocale } from "../shared/appLocale";
+import ModuleStatus from "../shared/components/ModuleStatus";
+import { lazySection } from "../shared/lazySection";
 import AuthNotice from "./AuthNotice";
 import { loginPathWithRedirect } from "./authNavigation";
 import RequireAuth from "./RequireAuth";
 import RequireAdmin from "./RequireAdmin";
 
-const RegisterPage = lazy(() => import("../features/auth/RegisterPage"));
-const AccountPage = lazy(() => import("../features/auth/AccountPage"));
-
-function RouteLoading() {
-  return (
-    <Flex align="center" justify="center" style={{ minHeight: "50vh" }}>
-      <Spin size="large" />
-    </Flex>
-  );
-}
+const RegisterPage = lazySection(() => import("../features/auth/RegisterPage"));
+const AccountPage = lazySection(() => import("../features/auth/AccountPage"));
 
 function featureRoutePath(path: string): string | undefined {
   if (path === "/") {
@@ -39,13 +34,7 @@ function FeatureRoute({
   requiresAuth?: boolean;
   requiresAdmin?: boolean;
 }) {
-  let page = (
-    <Suspense
-      fallback={<RouteLoading />}
-    >
-      <Page />
-    </Suspense>
-  );
+  let page = <Page />;
   if (requiresAdmin) {
     page = <RequireAdmin>{page}</RequireAdmin>;
   }
@@ -59,6 +48,8 @@ const RESUME_REFRESH_INTERVAL = 24 * 60 * 60 * 1000;
 
 export default function AppRoutes() {
   const location = useLocation();
+  const locale = useAppLocale();
+  const isRu = locale === "ru";
   useAppUpdates(location.pathname);
   const [recovery, setRecovery] = useState<"pending" | "ready" | "unavailable">(
     () => isLoggedIn() ? "ready" : "pending",
@@ -122,20 +113,24 @@ export default function AppRoutes() {
 
   function afterRecovery(page: ReactNode, allowManualEntry = false) {
     if (recovery === "pending") {
-      return <RouteLoading />;
+      return (
+        <section className="module-status" role="status" lang={locale}>
+          {isRu ? "Восстанавливаем вход…" : "Restoring your session…"}
+        </section>
+      );
     }
     if (recovery === "unavailable" && !allowManualEntry) {
       return (
-        <Flex gap="small" align="center" justify="center" wrap style={{ padding: 16 }}>
-          <span role="status">Could not restore your session.</span>
+        <section className="module-status" lang={locale}>
+          <span role="status">{isRu ? "Не удалось восстановить вход." : "Could not restore your session."}</span>
           <Button onClick={() => {
             setRecovery("pending");
             setAttempt((value) => value + 1);
           }}>
-            Retry
+            {isRu ? "Повторить" : "Retry"}
           </Button>
-          <Link to={loginPathWithRedirect(createPath(location))}>Sign in</Link>
-        </Flex>
+          <Link to={loginPathWithRedirect(createPath(location))}>{isRu ? "Войти" : "Sign in"}</Link>
+        </section>
       );
     }
     return page;
@@ -144,7 +139,7 @@ export default function AppRoutes() {
   return (
     <>
       <AuthNotice />
-      <Suspense fallback={<RouteLoading />}>
+      <Suspense fallback={<ModuleStatus />}>
         <Routes>
           {appFeatures.map((feature) => {
             const { id, path, Page, requiresAuth, requiresAdmin, index, paths, aliases } = feature;

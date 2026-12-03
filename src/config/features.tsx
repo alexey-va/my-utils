@@ -1,17 +1,18 @@
-import { lazy } from "react";
+import WorkoutPage from "../features/workout/WorkoutPage";
+import { lazySection } from "../shared/lazySection";
 import type { AppFeature } from "../types/feature";
 import { featureCatalog } from "./featureCatalog";
 
 const pagesById: Record<string, AppFeature["Page"]> = {
-  workout: lazy(() => import("../features/workout/WorkoutPage")),
-  business: lazy(() => import("../features/business/BusinessPage")),
-  properties: lazy(() => import("../features/properties/PropertiesPage")),
-  agents: lazy(() => import("../features/agents/AgentsPage")),
-  wireguard: lazy(() => import("../features/wireguard/WireGuardPage")),
-  network: lazy(() => import("../features/network/NetworkPage")),
-  observability: lazy(() => import("../features/observability/GrafanaPage")),
-  temporal: lazy(() => import("../features/temporal/TemporalPage")),
-  dashboard: lazy(() => import("../features/admin/AdminPage")),
+  workout: WorkoutPage,
+  business: lazySection(() => import("../features/business/BusinessPage")),
+  properties: lazySection(() => import("../features/properties/PropertiesPage")),
+  agents: lazySection(() => import("../features/agents/AgentsPage")),
+  wireguard: lazySection(() => import("../features/wireguard/WireGuardPage")),
+  network: lazySection(() => import("../features/network/NetworkPage")),
+  observability: lazySection(() => import("../features/observability/GrafanaPage")),
+  temporal: lazySection(() => import("../features/temporal/TemporalPage")),
+  dashboard: lazySection(() => import("../features/admin/AdminPage")),
 };
 
 /**

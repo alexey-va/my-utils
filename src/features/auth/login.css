@@ -1,0 +1,150 @@
+.app-page.login-page {
+  max-width: 460px;
+  padding: 36px 20px;
+  margin-inline: auto;
+}
+
+.login-page .app-page__header {
+  min-height: 0;
+  margin-bottom: 20px;
+}
+
+.login-panel.auth-panel.ant-card {
+  width: 100%;
+  margin: 0;
+  background: var(--linear-surface-1);
+}
+
+.login-panel .ant-card-body {
+  padding: 24px;
+}
+
+.login-panel .ant-form-item {
+  margin-bottom: 18px;
+}
+
+.login-panel .ant-form-item-label {
+  padding-bottom: 6px;
+}
+
+.login-panel .ant-form-item-label > label {
+  color: var(--linear-ink-secondary);
+}
+
+.login-panel .ant-input-outlined {
+  height: 46px;
+  background: var(--linear-surface-1);
+  border-color: var(--linear-hairline-strong);
+  border-radius: var(--linear-radius-md);
+}
+
+.login-panel input.ant-input {
+  color: var(--linear-ink);
+  caret-color: var(--linear-ink);
+  font-size: 16px;
+}
+
+.auth-panel.login-panel input.ant-input:is(:-webkit-autofill, :autofill) {
+  -webkit-text-fill-color: var(--linear-ink);
+  /* Ant's focused password input clears its shadow with !important. */
+  box-shadow: inset 0 0 0 1000px var(--linear-surface-1) !important;
+  transition-property: border-color;
+}
+
+.login-panel .ant-input-outlined:focus,
+.login-panel .ant-input-affix-wrapper-focused {
+  outline: 2px solid var(--linear-primary-focus);
+  outline-offset: 1px;
+}
+
+.login-panel .ant-input-password {
+  padding-block: 0;
+  padding-inline-end: 1px;
+}
+
+.login-panel button.ant-input-password-icon {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  place-items: center;
+  color: var(--linear-ink-muted);
+  background: transparent;
+  border: 0;
+  border-radius: var(--linear-radius-md);
+  cursor: pointer;
+  font-size: 17px;
+}
+
+.login-panel button.ant-input-password-icon:focus-visible {
+  outline: 2px solid var(--linear-primary-focus);
+  outline-offset: -3px;
+}
+
+.login-panel .ant-btn-primary {
+  height: 46px;
+  border-radius: var(--linear-radius-md);
+  font-size: 16px;
+}
+
+.login-feedback {
+  margin-bottom: 14px;
+}
+
+.login-feedback p {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  color: var(--linear-ink-secondary);
+  font-size: 14px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.login-feedback p > .anticon {
+  flex: none;
+  color: var(--linear-red);
+}
+
+.login-feedback__restore.ant-btn {
+  min-height: 44px;
+  padding-inline: 0;
+  color: var(--linear-link);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.login-wait {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--linear-ink-muted);
+  font-size: 14px;
+}
+
+.login-wait .ant-btn {
+  min-height: 44px;
+  padding-inline: 8px;
+}
+
+@media (max-width: 700px) {
+  .app-page.login-page {
+    padding-block: 24px;
+  }
+
+  .login-page .app-page__title {
+    font-size: 24px;
+    letter-spacing: -0.6px;
+  }
+
+  .login-panel.auth-panel.ant-card {
+    background: transparent;
+    border: 0;
+  }
+
+  .login-panel .ant-card-body {
+    padding: 0;
+  }
+}

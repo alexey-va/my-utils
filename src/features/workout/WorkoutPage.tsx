@@ -1,5 +1,4 @@
 import {
-  lazy,
   Suspense,
   useCallback,
   useEffect,
@@ -7,11 +6,13 @@ import {
   useRef,
   useState,
 } from "react";
-import { Button, Modal, Select, Spin } from "antd";
+import { Button, Modal, Select } from "antd";
 import type { RefSelectProps } from "antd/es/select";
 import { useLocation, useNavigate } from "react-router-dom";
 import dayjs from "dayjs";
 import PageLayout from "../../shared/components/PageLayout";
+import ModuleStatus from "../../shared/components/ModuleStatus";
+import { lazySection } from "../../shared/lazySection";
 import {
   AppstoreOutlined,
   CalendarOutlined,
@@ -57,18 +58,18 @@ import {
   PATH_WORKOUT_OVERVIEW,
 } from "../../config/paths";
 
-const WorkoutSessionList = lazy(() => import("./WorkoutSessionList"));
-const WorkoutGridTable = lazy(() => import("./WorkoutGridTable"));
-const WorkoutProgressPanel = lazy(() => import("./WorkoutProgressPanel"));
-const WorkoutStepsChart = lazy(() => import("./WorkoutStepsChart"));
-const WorkoutBodyWeightChart = lazy(() => import("./WorkoutBodyWeightChart"));
+const WorkoutSessionList = lazySection(() => import("./WorkoutSessionList"));
+const WorkoutGridTable = lazySection(() => import("./WorkoutGridTable"));
+const WorkoutProgressPanel = lazySection(() => import("./WorkoutProgressPanel"));
+const WorkoutStepsChart = lazySection(() => import("./WorkoutStepsChart"));
+const WorkoutBodyWeightChart = lazySection(() => import("./WorkoutBodyWeightChart"));
 
 function InsightLoading({ wide = false }: { wide?: boolean }) {
   return (
     <div
       className={`workout-insight-loading${wide ? " workout-insight-loading--wide" : ""}`}
     >
-      <Spin />
+      <ModuleStatus />
     </div>
   );
 }
@@ -92,7 +93,7 @@ function newSessionDraft(
 }
 
 function WorkoutPageContent() {
-  const { t, formatDate } = useWorkoutLocale();
+  const { t, formatDate, locale } = useWorkoutLocale();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -165,7 +166,16 @@ function WorkoutPageContent() {
     series,
     primary,
     loading: progressLoading,
+    failed: progressFailed,
+    retry: retryProgress,
   } = useCompareProgress(chartExerciseIds, selectedExerciseId, dataVersion);
+  const healthFailed = view === "overview" && (stepsError || weightError);
+  const showTraining = !error || exercises.length > 0;
+  const readErrors = [
+    error,
+    progressFailed ? t("message.progressFailed") : null,
+    healthFailed ? t("overview.healthError") : null,
+  ].filter((detail): detail is string => Boolean(detail));
 
   const weeklySummary = useMemo(() => computeWeeklySummary(grid), [grid]);
   const muscleGroupVolumes = useMemo(
@@ -269,6 +279,7 @@ function WorkoutPageContent() {
 
   return (
     <PageLayout
+      lang={locale}
       title={t("page.title")}
       actions={
         <div className="workout-heading-actions">
@@ -297,16 +308,20 @@ function WorkoutPageContent() {
       }
     >
       <div className="workout-dashboard">
-        {error ? (
+        {readErrors.length > 0 ? (
           <div className="workout-error" role="alert">
             <div>
-              <strong>{t("overview.loadError")}</strong>
-              <p>{error}</p>
+              <strong>{readErrors.length === 1 ? readErrors[0] : t("overview.loadError")}</strong>
+              {readErrors.length > 1 && readErrors.map(detail => <p key={detail}>{detail}</p>)}
             </div>
             <Button
               icon={<ReloadOutlined />}
-              onClick={() => void reload()}
-              loading={loading}
+              onClick={() => {
+                if (error) void reload();
+                if (progressFailed) retryProgress();
+                if (healthFailed && stepsError) retrySteps();
+                if (healthFailed && weightError) retryWeight();
+              }}
             >
               {t("overview.retry")}
             </Button>
@@ -335,29 +350,18 @@ function WorkoutPageContent() {
               {t("overview.journal")}
             </button>
           </div>
-          <span className="workout-view-nav__count">
-            {t("overview.exercises", { count: exercises.length })}
-          </span>
+          {showTraining && !loading && (
+            <span className="workout-view-nav__count">
+              {t("overview.exercises", { count: exercises.length })}
+            </span>
+          )}
           <WorkoutLanguageSwitch />
         </div>
-        {view === "overview" ? (
+        {view === "overview" && showTraining && (
           <>
-            {stepsError || weightError ? (
-              <div className="workout-error" role="alert">
-                <strong>{t("overview.healthError")}</strong>
-                <Button
-                  onClick={() => {
-                    if (stepsError) retrySteps();
-                    if (weightError) retryWeight();
-                  }}
-                >
-                  {t("overview.retry")}
-                </Button>
-              </div>
-            ) : null}
             <WorkoutWeeklySummary
               summary={weeklySummary}
-              loading={loading || Boolean(error)}
+              loading={loading}
             />
             <section
               className="workout-overview-grid"
@@ -369,6 +373,7 @@ function WorkoutPageContent() {
                     series={series}
                     primary={primary}
                     loading={loading || progressLoading}
+                    failed={progressFailed}
                     metric={metric}
                     period={period}
                     onMetricChange={setMetric}
@@ -400,15 +405,19 @@ function WorkoutPageContent() {
               <aside className="workout-context">
                 <WorkoutWeekOverview
                   grid={grid}
-                  loading={loading || Boolean(error)}
+                  loading={loading}
                 />
                 <WorkoutMuscleGroupSummary volumes={muscleGroupVolumes} />
               </aside>
             </section>
-            <section
-              className="workout-health-grid"
-              aria-label={t("overview.health")}
-            >
+          </>
+        )}
+        {view === "overview" && (!stepsError || !weightError) && (
+          <section
+            className="workout-health-grid"
+            aria-label={t("overview.health")}
+          >
+            {!stepsError && (
               <Suspense fallback={<InsightLoading />}>
                 <WorkoutStepsChart
                   days={stepsHistory?.days ?? []}
@@ -418,6 +427,8 @@ function WorkoutPageContent() {
                   onPeriodChange={setStepsPeriod}
                 />
               </Suspense>
+            )}
+            {!weightError && (
               <Suspense fallback={<InsightLoading />}>
                 <WorkoutBodyWeightChart
                   days={weightHistory?.days ?? []}
@@ -428,9 +439,10 @@ function WorkoutPageContent() {
                   onPeriodChange={setWeightPeriod}
                 />
               </Suspense>
-            </section>
-          </>
-        ) : (
+            )}
+          </section>
+        )}
+        {view === "journal" && showTraining && (
           <section
             className="workout-shell__log"
             aria-label={t("page.sessionsAria")}
@@ -467,7 +479,7 @@ function WorkoutPageContent() {
                   onDeleteCell={deleteEntry}
                 />
               </Suspense>
-            ) : (
+            ) : (!progressFailed || primary) && (
               <Suspense fallback={<InsightLoading wide />}>
                 <WorkoutSessionList
                   points={sessionHistoryPoints}

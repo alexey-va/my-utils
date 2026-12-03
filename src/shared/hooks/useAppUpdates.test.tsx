@@ -34,6 +34,20 @@ describe("useAppUpdates", () => {
     build.remove();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+    sessionStorage.clear();
+  });
+
+  it("keeps the active page for a failed chunk and reopens only a confirmed new release once", async () => {
+    request.mockResolvedValueOnce(Response.json({ version: build.content }))
+      .mockResolvedValueOnce(deployment())
+      .mockResolvedValueOnce(deployment());
+    renderHook(() => useAppUpdates("/"));
+    const chunkError = () => fireEvent(window, new Event("vite:preloadError"));
+    await act(async () => { chunkError(); });
+    expect(reload).not.toHaveBeenCalled();
+    await act(async () => { chunkError(); });
+    await act(async () => { chunkError(); });
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 
   it("waits for the foreground if the version response arrives in the background", async () => {

@@ -3,16 +3,15 @@ import {
   createContext,
   useContext,
   useMemo,
-  useState,
   type ReactNode,
 } from "react";
 import { ConfigProvider } from "antd";
 import enUS from "antd/locale/en_US";
 import ruRU from "antd/locale/ru_RU";
+import { setAppLocale, useAppLocale, type AppLocale } from "../../shared/appLocale";
 
-export type WorkoutLocale = "en" | "ru";
-
-export const WORKOUT_LOCALE_STORAGE_KEY = "my-utils.workout-locale";
+export type WorkoutLocale = AppLocale;
+export { APP_LOCALE_STORAGE_KEY as WORKOUT_LOCALE_STORAGE_KEY } from "../../shared/appLocale";
 
 const en = {
   "common.saving": "Saving…",
@@ -320,16 +319,8 @@ type WorkoutLocaleContextValue = {
 
 const WorkoutLocaleContext = createContext<WorkoutLocaleContextValue | null>(null);
 
-function initialLocale(): WorkoutLocale {
-  const stored = window.localStorage.getItem(WORKOUT_LOCALE_STORAGE_KEY);
-  if (stored === "en" || stored === "ru") {
-    return stored;
-  }
-  return window.navigator.language.toLowerCase().startsWith("ru") ? "ru" : "en";
-}
-
 export function WorkoutLocaleProvider({ children }: { children: ReactNode }) {
-  const [locale, setLocaleState] = useState<WorkoutLocale>(initialLocale);
+  const locale = useAppLocale();
   const localeTag = locale === "ru" ? "ru-RU" : "en-US";
 
   const value = useMemo<WorkoutLocaleContextValue>(() => {
@@ -338,10 +329,7 @@ export function WorkoutLocaleProvider({ children }: { children: ReactNode }) {
     return {
       locale,
       localeTag,
-      setLocale(nextLocale) {
-        window.localStorage.setItem(WORKOUT_LOCALE_STORAGE_KEY, nextLocale);
-        setLocaleState(nextLocale);
-      },
+      setLocale: setAppLocale,
       t(key, params) {
         let text: string = dictionary[key];
         for (const [name, replacement] of Object.entries(params ?? {})) {

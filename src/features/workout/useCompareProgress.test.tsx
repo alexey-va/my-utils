@@ -109,3 +109,15 @@ it("rejects a pre-save response that arrives before the refreshed grid", async (
     expect(result.current.primary?.stats.latestWeightKg).toBe(25),
   );
 });
+
+it("retries a failed progress read for the selected exercise", async () => {
+  const get = vi.spyOn(apiClient, "get")
+    .mockRejectedValueOnce(new DOMException("Timeout", "TimeoutError"))
+    .mockResolvedValueOnce(progress("one"));
+  const { result } = renderHook(() => useCompareProgress(["one"], "one"), { wrapper });
+  await waitFor(() => expect(result.current.failed).toBe(true));
+  act(() => result.current.retry());
+  await waitFor(() => expect(result.current.primary?.exercise.id).toBe("one"));
+  expect(result.current.failed).toBe(false);
+  expect(get).toHaveBeenCalledTimes(2);
+});

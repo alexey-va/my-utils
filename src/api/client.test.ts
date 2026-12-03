@@ -89,7 +89,7 @@ describe("apiRequest", () => {
     expect(fetch.mock.calls.map(([url]) => url)).toEqual(["/api/auth/refresh", path]);
   });
 
-  it("aborts a stalled sign-in after ten seconds and releases the next attempt", async () => {
+  it("aborts a stalled sign-in after 25 seconds and releases the next attempt", async () => {
     vi.useFakeTimers();
     try {
       const fetch = vi.fn<typeof globalThis.fetch>()
@@ -104,13 +104,46 @@ describe("apiRequest", () => {
       const failure = expect(first).rejects.toMatchObject({ name: "AbortError" });
       const retry = apiRequest("/api/auth/login", options);
 
-      await vi.advanceTimersByTimeAsync(9_999);
+      await vi.advanceTimersByTimeAsync(24_999);
       expect(fetch).toHaveBeenCalledTimes(1);
       await vi.advanceTimersByTimeAsync(1);
       await failure;
       await expect(retry).resolves.toMatchObject({ token: "new-sign-in" });
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it.each([200, 401])("sends a sign-in with status %i once to the configured API origin", async (status) => {
+    const apiOrigin = "https://configured.example.test:8443";
+    const credentials = { login: "my-user", password: "test-password" };
+    vi.stubEnv("VITE_API_BASE_URL", apiOrigin);
+    vi.resetModules();
+    const fetch = vi.fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(Response.json({ token: "configured-api-token", user: admin }, { status }));
+    vi.stubGlobal("fetch", fetch);
+    try {
+      const { apiClient } = await import("./client");
+      const { storeSession } = await import("../auth/session");
+      storeSession(admin, "previous-token");
+      const attempt = apiClient.post("/api/auth/login", credentials);
+
+      if (status === 200) {
+        await expect(attempt).resolves.toMatchObject({ token: "configured-api-token" });
+      } else {
+        await expect(attempt).rejects.toMatchObject({ status: 401 });
+      }
+      expect(fetch).toHaveBeenCalledExactlyOnceWith(`${apiOrigin}/api/auth/login`, expect.objectContaining({
+        method: "POST",
+        mode: "cors",
+        credentials: "include",
+        redirect: "error",
+        body: JSON.stringify(credentials),
+      }));
+      expect(new Headers(fetch.mock.calls[0][1]?.headers).get("Authorization")).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
     }
   });
 

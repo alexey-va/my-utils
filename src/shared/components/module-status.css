@@ -1,0 +1,16 @@
+.module-status {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 12px;
+  padding: 24px var(--page-pad-x);
+  text-align: center;
+  color: var(--text-muted);
+}
+
+@media (pointer: coarse) {
+  .module-status .ant-btn,
+  .workout-error .ant-btn {
+    min-height: 44px;
+  }
+}

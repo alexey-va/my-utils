@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { message } from "antd";
 import { apiClient, ApiError } from "../../api";
 import { apiEndpoints } from "../../api/endpoints";
+import { readWorkoutData } from "../../api/workoutRead";
 import type {
   Exercise,
   MoveWorkoutEntryRequest,
@@ -32,7 +33,7 @@ export function useWorkoutGrid() {
     if (!options?.silent) setLoading(true);
     setError(null);
     try {
-      const snapshot = await apiClient.get<WorkoutSnapshot>(
+      const snapshot = await readWorkoutData<WorkoutSnapshot>(
         apiEndpoints.workouts.snapshot,
       );
       if (generation !== readGeneration.current) return;

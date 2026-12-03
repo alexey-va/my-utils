@@ -4,13 +4,15 @@ type Props = {
   title: string;
   subtitle?: string;
   actions?: ReactNode;
+  className?: string;
+  lang?: string;
   children: ReactNode;
 };
 
 /** Shared page shell — same alignment on every tab. */
-export default function PageLayout({ title, subtitle, actions, children }: Props) {
+export default function PageLayout({ title, subtitle, actions, className, lang, children }: Props) {
   return (
-    <div className="app-page">
+    <div className={className ? `app-page ${className}` : "app-page"} lang={lang}>
       <header className="app-page__header">
         <div className="app-page__header-text">
           <h1 className="app-page__title">{title}</h1>

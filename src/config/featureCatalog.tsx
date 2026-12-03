@@ -19,6 +19,7 @@ export type FeatureCatalogEntry = {
   id: string;
   path: string;
   label: string;
+  labelRu?: string;
   icon: ReactNode;
   requiresAuth?: boolean;
   requiresAdmin?: boolean;
@@ -33,6 +34,7 @@ export const featureCatalog: FeatureCatalogEntry[] = [
     id: "workout",
     path: "/",
     label: "Workout",
+    labelRu: "Тренировки",
     icon: <TrophyOutlined />,
     index: true,
     paths: [PATH_WORKOUT_OVERVIEW, PATH_WORKOUT_JOURNAL],
@@ -41,7 +43,8 @@ export const featureCatalog: FeatureCatalogEntry[] = [
   {
     id: "business",
     path: "/business",
-    label: "Бизнес",
+    label: "Business",
+    labelRu: "Бизнес",
     icon: <BankOutlined />,
     requiresAdmin: true,
   },
@@ -49,6 +52,7 @@ export const featureCatalog: FeatureCatalogEntry[] = [
     id: "properties",
     path: "/properties",
     label: "Properties",
+    labelRu: "Настройки",
     icon: <SettingOutlined />,
     requiresAdmin: true,
   },
@@ -56,6 +60,7 @@ export const featureCatalog: FeatureCatalogEntry[] = [
     id: "agents",
     path: "/agents",
     label: "Agents",
+    labelRu: "Агенты",
     icon: <MessageOutlined />,
     requiresAdmin: true,
   },
@@ -70,6 +75,7 @@ export const featureCatalog: FeatureCatalogEntry[] = [
     id: "network",
     path: "/network",
     label: "Server Gateway",
+    labelRu: "Серверный шлюз",
     icon: <ApiOutlined />,
     requiresAdmin: true,
   },
@@ -92,6 +98,7 @@ export const featureCatalog: FeatureCatalogEntry[] = [
     id: "dashboard",
     path: "/admin",
     label: "Admin panel",
+    labelRu: "Администрирование",
     icon: <HomeOutlined />,
     requiresAdmin: true,
   },

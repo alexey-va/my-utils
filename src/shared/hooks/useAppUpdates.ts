@@ -13,7 +13,7 @@ export function useAppUpdates(pathname: string) {
   const pending = useRef(false);
 
   useEffect(() => {
-    const build = document.querySelector<HTMLMetaElement>('meta[name="my-utils-build"]')?.content;
+    const build = document.querySelector<HTMLMetaElement>('meta[name="my-utils-build"]')?.content ?? "";
     if (!build) return;
 
     const controller = new AbortController();
@@ -31,7 +31,7 @@ export function useAppUpdates(pathname: string) {
       }
     }
 
-    async function check() {
+    async function check(event?: Event) {
       if (checking || !navigator.onLine || document.visibilityState !== "visible") return;
       checking = true;
       try {
@@ -43,6 +43,11 @@ export function useAppUpdates(pathname: string) {
         if (controller.signal.aborted || typeof version !== "string" || !version) return;
         pending.current = version !== build;
         if (pending.current && !edited && !hasOpenEditor() && navigator.onLine && document.visibilityState === "visible") {
+          if (event?.type === "vite:preloadError") {
+            // A cached document can still point to the old release after reloading.
+            if (sessionStorage.getItem("my-utils-reloaded-build") === build) return;
+            sessionStorage.setItem("my-utils-reloaded-build", build);
+          }
           window.location.reload();
         }
       } catch {
@@ -64,6 +69,7 @@ export function useAppUpdates(pathname: string) {
     document.addEventListener("visibilitychange", check, { signal });
     window.addEventListener("pageshow", onPageShow, { signal });
     window.addEventListener("online", check, { signal });
+    window.addEventListener("vite:preloadError", check, { signal });
     const timer = window.setInterval(check, CHECK_INTERVAL);
     if (pending.current) void check();
 

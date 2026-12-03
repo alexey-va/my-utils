@@ -30,11 +30,32 @@ const deferred = <T,>() => {
 };
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
   localStorage.clear();
 });
 
 describe("Workout snapshot lifecycle", () => {
+  it("stops a stalled response body and recovers with a fresh request", async () => {
+    vi.useFakeTimers();
+    const fetch = vi.spyOn(globalThis, "fetch")
+      .mockImplementationOnce(async (_url, init) => new Response(new ReadableStream({
+        start(stream) {
+          stream.enqueue(new TextEncoder().encode("{"));
+          init?.signal?.addEventListener("abort", () => stream.error(new DOMException("Aborted", "AbortError")));
+        },
+      }), { headers: { "content-type": "application/json" } }))
+      .mockResolvedValueOnce(Response.json(snapshot("Recovered")));
+    const { result } = renderHook(useWorkoutGrid, { wrapper });
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(result.current.loading).toBe(false);
+    expect(result.current.error).toBeTruthy();
+    await act(async () => { await result.current.reload(); });
+    expect(result.current.exercises[0].name).toBe("Recovered");
+    expect(result.current.error).toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
   it("loads one snapshot and ignores an earlier response that finishes last", async () => {
     const first = deferred<WorkoutSnapshot>();
     vi.spyOn(apiClient, "get")
@@ -48,7 +69,12 @@ describe("Workout snapshot lifecycle", () => {
       first.resolve(snapshot("Old"));
     });
     expect(result.current.exercises[0].name).toBe("Current");
-    expect(apiClient.get).toHaveBeenCalledWith(apiEndpoints.workouts.snapshot);
+    expect(apiClient.get).toHaveBeenCalledWith(apiEndpoints.workouts.snapshot, {
+      skipAuth: true,
+      credentials: "omit",
+      cache: "no-store",
+      signal: expect.any(AbortSignal),
+    });
     expect(result.current.loading).toBe(false);
   });
   it("keeps committed data and refresh version stable until the write succeeds", async () => {

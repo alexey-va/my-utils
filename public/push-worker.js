@@ -29,9 +29,11 @@ async function openBusiness() {
 }
 
 // Vite appends the call with the final HTML and hashed JS/CSS digests. Dev only uses push.
-function installAppShell(version, files) {
+function installAppShell(version, files, core) {
   const prefix = "my-utils-shell-";
   const cacheName = prefix + version;
+  const paths = Object.keys(files);
+  const optional = paths.filter(path => !core.includes(path));
   const routes = new Set([
     "/", "/workout", "/workout/overview", "/workout/journal", "/generators", "/json",
     "/business", "/properties", "/agents", "/wireguard", "/network", "/observability",
@@ -40,18 +42,33 @@ function installAppShell(version, files) {
   const shellCaches = async () => (await caches.keys()).filter(name => name.startsWith(prefix));
   let preparing;
 
-  async function prepare() {
-    const cache = await caches.open(cacheName);
-    if (await cache.match("/")) return;
-    // addAll commits the entire release together. SRI also rejects a proxy's HTML fallback for a chunk.
-    const requests = Object.entries(files).map(([path, integrity]) => new Request(
-      new URL(path, self.location.origin), { credentials: "omit", redirect: "error", integrity },
-    ));
+  async function storeBatch(cache, urls) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 20_000);
     try {
-      await cache.addAll(requests);
-    } catch (error) {
-      await caches.delete(cacheName);
-      throw error;
+      // addAll commits the batch together. SRI also rejects an HTML fallback for a chunk.
+      await cache.addAll(urls.map(path => new Request(new URL(path, self.location.origin), {
+        credentials: "omit", redirect: "error", integrity: files[path], signal: controller.signal,
+      })));
+    } finally {
+      clearTimeout(timer);
+      controller.abort();
+    }
+  }
+
+  async function prepare(mode = "incremental") {
+    const cache = await caches.open(cacheName);
+    if (!await cache.match("/")) {
+      try {
+        await storeBatch(cache, mode === "release" ? paths : core);
+      } catch (error) {
+        await caches.delete(cacheName);
+        throw error;
+      }
+    }
+    // The optional batch is atomic, so its first asset records completion.
+    if (mode !== "core" && optional.length && !await cache.match(optional[0])) {
+      await storeBatch(cache, optional);
     }
   }
 
@@ -64,14 +81,16 @@ function installAppShell(version, files) {
     // First registration can receive push immediately, even when offline storage is unavailable.
     if (!self.registration.active) return;
     event.waitUntil((async () => {
-      const migratingFromPushOnly = (await shellCaches()).length === 0;
-      await prepareOnce();
-      if (migratingFromPushOnly) await self.skipWaiting();
+      const hasPreviousShell = await findCached("/");
+      await prepare(hasPreviousShell ? "release" : "core");
+      if (!hasPreviousShell) await self.skipWaiting();
     })());
   });
 
   self.addEventListener("message", event => {
-    if (event.data === "prepare-app-shell") event.waitUntil(prepareOnce().catch(() => undefined));
+    if (event.data !== "prepare-app-shell") return;
+    // A reconnect can happen before the old download has timed out.
+    event.waitUntil((preparing ? preparing.catch(prepareOnce) : prepareOnce()).catch(() => undefined));
   });
 
   self.addEventListener("activate", event => {
