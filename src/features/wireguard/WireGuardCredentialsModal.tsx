@@ -6,10 +6,11 @@ import type { WireGuardPeerCredentials } from "./types";
 type Props = {
   open: boolean;
   credentials: WireGuardPeerCredentials | null;
+  client?: "WireGuard" | "AmneziaWG";
   onClose: () => void;
 };
 
-export default function WireGuardCredentialsModal({ open, credentials, onClose }: Props) {
+export default function WireGuardCredentialsModal({ open, credentials, client = "WireGuard", onClose }: Props) {
   const copy = async () => {
     if (!credentials) return;
     try {
@@ -24,7 +25,7 @@ export default function WireGuardCredentialsModal({ open, credentials, onClose }
     if (!credentials) return;
     const url = URL.createObjectURL(new Blob(
       [credentials.clientConfig],
-      { type: "application/x-wireguard-profile;charset=utf-8" },
+      { type: client === "WireGuard" ? "application/x-wireguard-profile;charset=utf-8" : "application/octet-stream" },
     ));
     const anchor = document.createElement("a");
     anchor.href = url;
@@ -39,7 +40,7 @@ export default function WireGuardCredentialsModal({ open, credentials, onClose }
   return (
     <Modal
       open={open}
-      title="Конфигурация WireGuard"
+      title={`Конфигурация ${client}`}
       onCancel={onClose}
       footer={null}
       width={640}
@@ -50,14 +51,17 @@ export default function WireGuardCredentialsModal({ open, credentials, onClose }
         <div className="wireguard-credentials">
           <div className="wireguard-credentials__qr" data-testid="wireguard-qr">
             <QRCodeSVG value={credentials.clientConfig} size={196} level="M" />
-            <span>Сканируй в приложении WireGuard</span>
+            <span>Сканируй в приложении {client}</span>
           </div>
           <div className="wireguard-credentials__details">
             <header>
               <strong>{credentials.peer.name}</strong>
               <code>{credentials.peer.assignedIp}</code>
             </header>
-            <p>Готовый профиль для этого устройства. Он содержит приватный ключ — не пересылай его.</p>
+            <p>
+              {client === "AmneziaWG" ? "Файл .conf можно импортировать в приложение AmneziaWG." : "Готовый профиль для этого устройства."}
+              {" "}Он содержит приватный ключ — не пересылай его.
+            </p>
             <div className="wireguard-credentials__actions">
               <Button type="primary" icon={<DownloadOutlined />} onClick={download}>Скачать конфиг</Button>
               <Button icon={<CopyOutlined />} onClick={() => void copy()}>Копировать</Button>

@@ -32,7 +32,7 @@ describe("App authentication", () => {
 
     render(<App />);
 
-    expect(screen.getByRole("menuitem", { name: /WireGuard/ })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: /VPN/ })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: /Server Gateway/ })).toBeInTheDocument();
   });
 
@@ -47,7 +47,7 @@ describe("App authentication", () => {
 
     render(<App />);
 
-    expect(screen.queryByRole("menuitem", { name: /WireGuard/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /VPN/ })).not.toBeInTheDocument();
     fireEvent.change(await screen.findByLabelText("Username or email", {}, { timeout: 10_000 }), {
       target: { value: "freedeeml" },
     });
@@ -61,7 +61,7 @@ describe("App authentication", () => {
     fireEvent.click(submit!);
 
     await waitFor(() => expect(window.location.pathname).toBe("/wireguard"), { timeout: 10_000 });
-    expect(await screen.findByRole("menuitem", { name: /WireGuard/ }, { timeout: 10_000 })).toBeInTheDocument();
+    expect(await screen.findByRole("menuitem", { name: /VPN/ }, { timeout: 10_000 })).toBeInTheDocument();
   }, 15_000);
 
   it("restores a protected page using the cookie alone and retries temporary failures", async () => {

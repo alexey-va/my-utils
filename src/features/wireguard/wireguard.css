@@ -1,6 +1,14 @@
+.app-page:has(.wireguard-page) > .app-page__header,
 .wireguard-page {
   width: min(1120px, 100%);
+}
+
+.wireguard-page {
   min-height: 420px;
+}
+
+.wireguard-relay-select {
+  width: min(320px, 70vw);
 }
 
 .wireguard-status-strip {
@@ -721,8 +729,8 @@
   gap: 12px;
   padding: 12px;
   border-radius: var(--linear-radius-lg);
-  background: var(--linear-on-primary);
-  color: var(--linear-canvas);
+  background: light-dark(var(--linear-surface-1), var(--linear-ink));
+  color: light-dark(var(--linear-ink), var(--linear-canvas));
 }
 
 .wireguard-credentials__qr span { font-size: 12px; font-weight: 600; text-align: center; }

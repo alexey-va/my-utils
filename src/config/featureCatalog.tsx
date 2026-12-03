@@ -62,7 +62,7 @@ export const featureCatalog: FeatureCatalogEntry[] = [
   {
     id: "wireguard",
     path: "/wireguard",
-    label: "WireGuard",
+    label: "VPN",
     icon: <SafetyCertificateOutlined />,
     requiresAdmin: true,
   },

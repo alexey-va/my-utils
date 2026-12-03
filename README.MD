@@ -12,7 +12,7 @@ Internal utilities SPA for workouts and operational tools. Built with [Refine](h
 | Business | `/business` | Administrator | Private invoice/act archive, payer balances, incoming payments and reconciliation. |
 | Properties | `/properties` | Administrator | Runtime application settings. |
 | Agents | `/agents` | Administrator | Isolated Workout AI sandbox chats, tool calls, and agent memory. |
-| WireGuard | `/wireguard` | Administrator | Relay, peer credentials, handshake, and traffic management. |
+| VPN | `/wireguard` | Administrator | WireGuard and AmneziaWG profiles, handshakes, and traffic. |
 | Server Gateway | `/network` | Administrator | RCNet node operations, job queue, credentials, enrollment, and audit journal. |
 | Grafana | `/observability` | Administrator | Same-origin Grafana and Loki logs. |
 | Temporal | `/workflows` | Administrator | Embedded Temporal UI. |
@@ -49,7 +49,11 @@ browser headers for the `Workout Visitors` Grafana dashboard. A failed
 telemetry request is ignored and never blocks the UI.
 The Grafana tab opens the `Workout Visitors` dashboard by default.
 
-WireGuard credentials are fetched only on demand. The QR is rendered locally
+When both protocols are available, the VPN page opens on WireGuard. The
+protocol selector switches the device list and determines which relay issues
+new profiles. AmneziaWG profiles can be scanned or imported as `.conf` files
+in the AmneziaWG app. Both protocols share the exit selected on the WireGuard tab.
+Credentials are fetched only on demand. The QR is rendered locally
 in the browser, never sent to an external QR service, and cleared from page
 state when its modal closes. The VPN page polls live peer counters, shows
 download/upload history for up to 30 days, and reports whether Russian IPv4

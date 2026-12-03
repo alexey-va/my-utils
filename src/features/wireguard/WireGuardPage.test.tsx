@@ -2,18 +2,21 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { readFileSync } from "node:fs";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../api/errors";
-import type { WireGuardPeer, WireGuardPeerCategory, WireGuardPeerMetrics, WireGuardRelay } from "./types";
+import type { WireGuardPeer, WireGuardPeerCategory, WireGuardPeerCredentials, WireGuardPeerMetrics, WireGuardRelay } from "./types";
 import WireGuardPage from "./WireGuardPage";
 
 const appStyles = readFileSync("src/index.css", "utf8");
 
 const api = vi.hoisted(() => ({
+  createPeer: vi.fn(),
   deletePeer: vi.fn(),
+  deleteRelay: vi.fn(),
   createCategory: vi.fn(),
   deleteCategory: vi.fn(),
   fetchRelays: vi.fn(),
   fetchPeers: vi.fn(),
   fetchMetrics: vi.fn(),
+  fetchCredentials: vi.fn(),
   fetchSnapshot: vi.fn(),
   reorderPeers: vi.fn(),
   reorderCategories: vi.fn(),
@@ -23,13 +26,13 @@ const api = vi.hoisted(() => ({
 }));
 
 vi.mock("./api", () => ({
-  createWireGuardPeer: vi.fn(),
+  createWireGuardPeer: api.createPeer,
   createWireGuardPeerCategory: api.createCategory,
   createWireGuardRelay: vi.fn(),
   deleteWireGuardPeer: api.deletePeer,
   deleteWireGuardPeerCategory: api.deleteCategory,
-  deleteWireGuardRelay: vi.fn(),
-  fetchWireGuardPeerCredentials: vi.fn(),
+  deleteWireGuardRelay: api.deleteRelay,
+  fetchWireGuardPeerCredentials: api.fetchCredentials,
   fetchWireGuardPeerMetrics: api.fetchMetrics,
   fetchWireGuardPeers: api.fetchPeers,
   fetchWireGuardRelays: api.fetchRelays,
@@ -130,6 +133,11 @@ const peer: WireGuardPeer = {
   createdAt: "2026-08-19T17:00:00Z",
   updatedAt: "2026-08-19T17:37:16Z",
 };
+
+const awgRelay: WireGuardRelay = {
+  ...relay, id: "relay-awg", protocol: "AMNEZIAWG", interfaceName: "awg-users", clientCidr: "10.90.0.0/24",
+};
+const awgPeer = { ...peer, id: "peer-awg", name: "Планшет", assignedIp: "10.90.0.2" };
 
 const peerMetrics = {
   peerId: peer.id,
@@ -255,6 +263,8 @@ describe("WireGuardPage", () => {
     expect(await screen.findByRole("heading", { name: "VPN" })).toBeInTheDocument();
     expect(await screen.findByText("VPN работает")).toBeInTheDocument();
     expect(screen.getByText("Маршрутизация работает")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Протокол VPN")).not.toBeInTheDocument();
+    expect(screen.getByText("Создать новый WireGuard-профиль")).toBeInTheDocument();
     expect(screen.queryByText("RU → напрямую")).not.toBeInTheDocument();
     expect(screen.queryByText("Остальное → Veesp")).not.toBeInTheDocument();
     expect(screen.getByLabelText("Internal: потери 0%, задержка 2.7 мс")).toBeInTheDocument();
@@ -270,6 +280,89 @@ describe("WireGuardPage", () => {
     expect(screen.queryByText("Обновить")).not.toBeInTheDocument();
     expect(container.querySelector(".app-panel")).not.toBeInTheDocument();
     expect(container.querySelector(".ant-table")).not.toBeInTheDocument();
+  }, 15_000);
+
+  it("defaults to legacy WireGuard and issues a native profile on the selected AmneziaWG relay", async () => {
+    api.fetchRelays.mockResolvedValue([awgRelay, relay]);
+    api.fetchSnapshot.mockImplementation(async (id: string) => (
+      id === awgRelay.id ? snapshot(awgRelay, [], {}) : snapshot()
+    ));
+    api.createPeer.mockResolvedValue({ peer: awgPeer, clientConfig: "[Interface]\nJc = 4", fileName: "tablet.conf" });
+    render(<WireGuardPage />);
+
+    await screen.findByText(peer.name);
+    const selector = screen.getByLabelText("Протокол VPN");
+    expect(within(selector).getByRole("radio", { name: "WireGuard" })).toBeChecked();
+    fireEvent.click(within(selector).getByRole("radio", { name: "AmneziaWG" }));
+
+    await screen.findByText("Создать новый AmneziaWG-профиль");
+    expect(screen.queryByText(peer.name)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Главный сервер")).not.toBeInTheDocument();
+    expect(screen.getByText("Общий выход с WireGuard")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Добавить устройство" }));
+    fireEvent.change(await screen.findByLabelText("Название устройства"), { target: { value: awgPeer.name } });
+    fireEvent.click(screen.getByRole("button", { name: "Создать и показать конфиг" }));
+
+    const profile = await screen.findByRole("dialog", { name: "Конфигурация AmneziaWG" });
+    expect(api.createPeer).toHaveBeenCalledWith(awgRelay.id, { name: awgPeer.name, category: userCategory.name });
+    expect(within(profile).getByText("Сканируй в приложении AmneziaWG")).toBeInTheDocument();
+    expect(within(profile).getByText("tablet.conf")).toBeInTheDocument();
+    expect(within(profile).getByText(/Jc = 4/)).toBeInTheDocument();
+  }, 15_000);
+
+  it("discards pending credentials and snapshot results when switching relays", async () => {
+    const oldSnapshot = deferred<ReturnType<typeof snapshot>>();
+    const oldCredentials = deferred<WireGuardPeerCredentials>();
+    api.fetchRelays.mockResolvedValue([relay, awgRelay]);
+    api.fetchSnapshot.mockImplementation(async (id: string, range: string) => {
+      if (id === awgRelay.id) return snapshot(awgRelay, [awgPeer], {});
+      return range === "WEEK" ? oldSnapshot.promise : snapshot();
+    });
+    api.fetchCredentials.mockReturnValue(oldCredentials.promise);
+    render(<WireGuardPage />);
+
+    fireEvent.click(await screen.findByRole("button", { name: `Действия ${peer.name}` }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Показать конфиг" }));
+    expect(api.fetchCredentials).toHaveBeenCalledWith(relay.id, peer.id);
+    fireEvent.click(screen.getByRole("radio", { name: "7д" }));
+    await waitFor(() => expect(api.fetchSnapshot).toHaveBeenCalledWith(relay.id, "WEEK"));
+    fireEvent.click(screen.getByRole("radio", { name: "AmneziaWG" }));
+    await screen.findByText(awgPeer.name);
+
+    await act(async () => {
+      oldCredentials.resolve({ peer, clientConfig: "old config", fileName: "old.conf" });
+      oldSnapshot.resolve(snapshot());
+    });
+    expect(screen.getByText(awgPeer.name)).toBeInTheDocument();
+    expect(screen.queryByText(peer.name)).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "24ч" })).toBeChecked();
+
+    api.fetchCredentials.mockResolvedValue({ peer: awgPeer, clientConfig: "selected config", fileName: "selected.conf" });
+    fireEvent.click(screen.getByRole("button", { name: `Действия ${awgPeer.name}` }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Показать конфиг" }));
+    expect(await screen.findByRole("dialog", { name: "Конфигурация AmneziaWG" })).toHaveTextContent("selected.conf");
+    expect(api.fetchCredentials).toHaveBeenLastCalledWith(awgRelay.id, awgPeer.id);
+  }, 15_000);
+
+  it("keeps the surviving relay available after deleting the selected one", async () => {
+    api.fetchRelays.mockResolvedValue([relay, awgRelay]);
+    api.fetchSnapshot.mockImplementation(async (id: string) => id === relay.id ? snapshot(relay, [], {}) : snapshot(awgRelay, [], {}));
+    api.deleteRelay.mockResolvedValue(undefined);
+    render(<WireGuardPage />);
+
+    await screen.findByText("Создать новый WireGuard-профиль");
+    fireEvent.click(screen.getByRole("radio", { name: "AmneziaWG" }));
+    await screen.findByText("Создать новый AmneziaWG-профиль");
+    fireEvent.click(screen.getByText("Инфраструктура"));
+    fireEvent.click(screen.getByRole("button", { name: "Удалить relay" }));
+    const confirm = await screen.findByRole("dialog");
+    fireEvent.click(within(confirm).getByRole("button", { name: "Удалить" }));
+
+    await screen.findByText("Создать новый WireGuard-профиль");
+    expect(api.deleteRelay).toHaveBeenCalledWith(awgRelay.id);
+    expect(screen.queryByLabelText("Протокол VPN")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Главный сервер")).toBeInTheDocument();
   }, 15_000);
 
   it("shows reserve operation and broken routing instead of a false green status", async () => {

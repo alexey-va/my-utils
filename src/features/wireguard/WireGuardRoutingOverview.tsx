@@ -12,7 +12,7 @@ type Props = {
   preference: WireGuardExitPreference;
   pending: boolean;
   applying: boolean;
-  onPreferenceChange: (preference: WireGuardExitPreference) => void;
+  onPreferenceChange?: (preference: WireGuardExitPreference) => void;
 };
 
 const exitNames: Record<WireGuardExitId, string> = {
@@ -104,18 +104,20 @@ export default function WireGuardRoutingOverview({
       <header className="wireguard-exits__title">
         <h2>Выходы в интернет</h2>
         <div className="wireguard-exits__controls">
-          <Segmented<WireGuardExitPreference>
-            aria-label="Главный сервер"
-            value={preference}
-            disabled={pending}
-            onChange={onPreferenceChange}
-            options={[
-              { label: "Авто", value: "AUTO" },
-              { label: "Основной", value: "PRIMARY", disabled: health ? !health.exits.primary.healthy : true },
-              { label: "Резерв", value: "SECONDARY", disabled: health ? !health.exits.secondary.healthy : true },
-            ]}
-          />
-          <span>{pending ? "Сохраняем…" : applying ? "Применяется…" : health ? `Проверено ${checkedAgo(health.checkedAt, now)}` : "Ожидаем данные агента"}</span>
+          {onPreferenceChange ? (
+            <Segmented<WireGuardExitPreference>
+              aria-label="Главный сервер"
+              value={preference}
+              disabled={pending}
+              onChange={onPreferenceChange}
+              options={[
+                { label: "Авто", value: "AUTO" },
+                { label: "Основной", value: "PRIMARY", disabled: health ? !health.exits.primary.healthy : true },
+                { label: "Резерв", value: "SECONDARY", disabled: health ? !health.exits.secondary.healthy : true },
+              ]}
+            />
+          ) : <span>Общий выход с WireGuard</span>}
+          <span>{pending ? "Сохраняем…" : applying && onPreferenceChange ? "Применяется…" : health ? `Проверено ${checkedAgo(health.checkedAt, now)}` : "Ожидаем данные агента"}</span>
         </div>
       </header>
       {health ? (

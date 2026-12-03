@@ -41,6 +41,7 @@ export type WireGuardRouteQuality = {
 export type WireGuardRelay = {
   id: string;
   name: string;
+  protocol?: "WIREGUARD" | "AMNEZIAWG";
   publicEndpoint: string;
   clientCidr: string;
   clientDns: string;

@@ -248,8 +248,137 @@ function snapshotErrorMessage(error: unknown): string {
   return "Не удалось получить состояние VPN.";
 }
 
+function protocolName(relay: WireGuardRelay) {
+  return relay.protocol === "AMNEZIAWG" ? "AmneziaWG" : "WireGuard";
+}
+
+function RelaySelector({ relays, value, onChange }: {
+  relays: WireGuardRelay[];
+  value: string;
+  onChange: (id: string) => void;
+}) {
+  const options = relays.map((relay) => ({ value: relay.id, label: protocolName(relay) }));
+  if (options.length === 2 && options[0].label !== options[1].label) {
+    return <Segmented aria-label="Протокол VPN" value={value} onChange={onChange} options={options} />;
+  }
+  return (
+    <Select
+      className="wireguard-relay-select"
+      aria-label="Протокол VPN"
+      value={value}
+      onChange={onChange}
+      options={relays.map((relay) => ({ value: relay.id, label: `${protocolName(relay)} · ${relay.name}` }))}
+    />
+  );
+}
+
+function VpnLoading() {
+  return (
+    <div className="wireguard-loading-shell" aria-busy="true" aria-label="Загрузка VPN">
+      <span className="wireguard-loading-line wireguard-loading-line--status" />
+      <span className="wireguard-loading-line wireguard-loading-line--peer" />
+    </div>
+  );
+}
+
+function VpnLoadError({ reason, onRetry }: { reason: string; onRetry: () => void }) {
+  return (
+    <div className="wireguard-empty wireguard-load-error" role="alert">
+      <strong>VPN API временно недоступен</strong>
+      <span>{reason}</span>
+      <Button onClick={onRetry}>Повторить</Button>
+    </div>
+  );
+}
+
 export default function WireGuardPage() {
-  const [relays, setRelays] = useState<WireGuardRelay[]>([]);
+  const [relays, setRelays] = useState<WireGuardRelay[] | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [loadFailure, setLoadFailure] = useState<string | null>(null);
+  const [createRelayOpen, setCreateRelayOpen] = useState(false);
+  const [agentToken, setAgentToken] = useState<{ relayId: string; token: string } | null>(null);
+  const [relayForm] = Form.useForm<CreateWireGuardRelay>();
+  const selected = relays?.find((relay) => relay.id === selectedId) ?? relays?.[0];
+
+  const loadRelays = useCallback(async () => {
+    setLoadFailure(null);
+    try {
+      const next = await fetchWireGuardRelays();
+      setRelays([...next].sort((a, b) => Number(a.protocol === "AMNEZIAWG") - Number(b.protocol === "AMNEZIAWG")));
+    } catch (error) {
+      setLoadFailure(snapshotErrorMessage(error));
+    }
+  }, []);
+
+  useEffect(() => { void loadRelays(); }, [loadRelays]);
+
+  const createRelay = async (values: CreateWireGuardRelay) => {
+    try {
+      const { agentToken: token, ...relay } = await createWireGuardRelay(values);
+      setRelays((items) => [...(items ?? []), relay]);
+      setSelectedId(relay.id);
+      setAgentToken({ relayId: relay.id, token });
+      setCreateRelayOpen(false);
+      relayForm.resetFields();
+    } catch (error) {
+      message.error(errorMessage(error, "Не удалось создать relay"));
+    }
+  };
+
+  return (
+    <PageLayout title="VPN" actions={selected && relays && relays.length > 1 ? (
+      <RelaySelector relays={relays} value={selected.id} onChange={(id) => {
+        setSelectedId(id);
+        setAgentToken(null);
+      }} />
+    ) : null}>
+      {selected ? (
+        <RelayDashboard
+          key={selected.id}
+          relay={selected}
+          onDelete={() => setRelays((items) => items?.filter((item) => item.id !== selected.id) ?? null)}
+          onAgentToken={(token) => setAgentToken({ relayId: selected.id, token })}
+        />
+      ) : (
+        <section className="wireguard-page" aria-label="Состояние VPN">
+          {loadFailure ? (
+            <VpnLoadError reason={loadFailure} onRetry={() => void loadRelays()} />
+          ) : relays === null ? <VpnLoading /> : (
+            <div className="wireguard-empty">
+              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="VPN ещё не настроен" />
+              <Button type="primary" onClick={() => setCreateRelayOpen(true)}>Настроить relay</Button>
+            </div>
+          )}
+        </section>
+      )}
+      <Modal open={createRelayOpen} title="Настроить WireGuard relay" footer={null} onCancel={() => setCreateRelayOpen(false)}>
+        <Form
+          form={relayForm}
+          layout="vertical"
+          onFinish={(values) => void createRelay(values)}
+          initialValues={{ name: "utils → veesp", publicEndpoint: "utils.alexeyav.ru:51820", clientCidr: "10.89.0.0/24", clientDns: "1.1.1.1" }}
+        >
+          <Form.Item name="name" label="Название" rules={[{ required: true }]}><Input /></Form.Item>
+          <Form.Item name="publicEndpoint" label="Публичный адрес VPN" rules={[{ required: true }]}><Input /></Form.Item>
+          <Form.Item name="clientCidr" label="Адресная сеть устройств (CIDR)" rules={[{ required: true }]}><Input /></Form.Item>
+          <Form.Item name="clientDns" label="DNS" rules={[{ required: true }]}><Input /></Form.Item>
+          <Button type="primary" htmlType="submit">Создать</Button>
+        </Form>
+      </Modal>
+      <Modal open={agentToken !== null && agentToken.relayId === selected?.id} title="Одноразовый agent token" onCancel={() => setAgentToken(null)} onOk={() => setAgentToken(null)} destroyOnHidden>
+        <Typography.Paragraph type="warning">Сохраните в root-only файл: после закрытия API его больше не покажет.</Typography.Paragraph>
+        <Input.TextArea readOnly rows={3} value={agentToken?.token ?? ""} />
+      </Modal>
+    </PageLayout>
+  );
+}
+
+function RelayDashboard({ relay, onDelete, onAgentToken }: {
+  relay: WireGuardRelay;
+  onDelete: () => void;
+  onAgentToken: (token: string) => void;
+}) {
+  const [selected, setSelected] = useState<WireGuardRelay | null>(null);
   const [categories, setCategories] = useState<WireGuardPeerCategory[]>([]);
   const [peers, setPeers] = useState<WireGuardPeer[]>([]);
   const [trafficRange, setTrafficRange] = useState<WireGuardPeerMetricsRange>("DAY");
@@ -257,10 +386,9 @@ export default function WireGuardPage() {
   const [exitHealthHistory, setExitHealthHistory] = useState<WireGuardExitHealthHistory | null>(null);
   const [exitPreferencePending, setExitPreferencePending] = useState(false);
   const [now, setNow] = useState(() => Date.now());
-  const [initialLoading, setInitialLoading] = useState(true);
   const [loadFailure, setLoadFailure] = useState<string | null>(null);
-  const [createRelayOpen, setCreateRelayOpen] = useState(false);
   const [createPeerOpen, setCreatePeerOpen] = useState(false);
+  const [creatingPeer, setCreatingPeer] = useState(false);
   const [peerName, setPeerName] = useState("");
   const [peerCategory, setPeerCategory] = useState(DEFAULT_PEER_CATEGORY);
   const [editingPeer, setEditingPeer] = useState<WireGuardPeer | null>(null);
@@ -275,14 +403,13 @@ export default function WireGuardPage() {
   const [categoryMutationPending, setCategoryMutationPending] = useState(false);
   const [credentials, setCredentials] = useState<WireGuardPeerCredentials | null>(null);
   const [metricsPeer, setMetricsPeer] = useState<WireGuardPeer | null>(null);
-  const [agentToken, setAgentToken] = useState<string | null>(null);
-  const [relayForm] = Form.useForm<CreateWireGuardRelay>();
   const [peerEditForm] = Form.useForm<{ name: string; category: string }>();
   const [modal, modalContext] = Modal.useModal();
-  const snapshotInFlight = useRef<{ key: string; generation: number } | null>(null);
+  const [notifications, messageContext] = message.useMessage();
+  const activeRange = useRef<WireGuardPeerMetricsRange | null>(null);
+  const snapshotInFlight = useRef<number | null>(null);
   const snapshotGeneration = useRef(0);
-  const selected = relays[0] ?? null;
-  const selectedRelayId = selected?.id ?? null;
+  const client = protocolName(relay);
   const previewMaximum = useMemo(
     () => Math.max(1, ...Object.values(metricPreviews).flatMap((metrics) => (
       metrics.points.map((point) => point.downloadBytes + point.uploadBytes)
@@ -309,20 +436,14 @@ export default function WireGuardPage() {
     }
   }, [peerCategories, peerCategory]);
 
-  const loadSnapshot = useCallback(async (
-    relayId = selectedRelayId,
-    range = trafficRange,
-    force = false,
-  ) => {
-    if (!relayId) return;
-    const requestKey = `${relayId}:${range}`;
-    if (!force && snapshotInFlight.current?.key === requestKey) return;
+  const loadSnapshot = useCallback(async (force = false) => {
+    if (activeRange.current !== trafficRange || (!force && snapshotInFlight.current !== null)) return;
     const generation = ++snapshotGeneration.current;
-    snapshotInFlight.current = { key: requestKey, generation };
+    snapshotInFlight.current = generation;
     try {
-      const snapshot = await fetchWireGuardSnapshot(relayId, range);
+      const snapshot = await fetchWireGuardSnapshot(relay.id, trafficRange);
       if (generation !== snapshotGeneration.current) return;
-      setRelays((current) => current.map((relay) => relay.id === snapshot.relay.id ? snapshot.relay : relay));
+      setSelected(snapshot.relay);
       setCategories(snapshot.categories);
       setPeers(snapshot.peers);
       setMetricPreviews(snapshot.peerMetrics);
@@ -332,30 +453,11 @@ export default function WireGuardPage() {
       if (generation !== snapshotGeneration.current) return;
       const failure = snapshotErrorMessage(error);
       setLoadFailure(failure);
-      message.error(failure);
+      void notifications.error({ key: "snapshot-error", content: failure });
     } finally {
-      if (generation === snapshotGeneration.current) setInitialLoading(false);
-      if (snapshotInFlight.current?.generation === generation) snapshotInFlight.current = null;
+      if (snapshotInFlight.current === generation) snapshotInFlight.current = null;
     }
-  }, [selectedRelayId, trafficRange]);
-
-  const loadRelays = useCallback(async () => {
-    try {
-      const nextRelays = await fetchWireGuardRelays();
-      setRelays(nextRelays);
-      if (nextRelays.length === 0) setInitialLoading(false);
-      setLoadFailure(null);
-    } catch (error) {
-      const failure = snapshotErrorMessage(error);
-      setLoadFailure(failure);
-      setInitialLoading(false);
-      message.error(failure);
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadRelays();
-  }, [loadRelays]);
+  }, [relay.id, trafficRange, notifications]);
 
   useEffect(() => {
     const interval = window.setInterval(() => setNow(Date.now()), 1_000);
@@ -363,36 +465,27 @@ export default function WireGuardPage() {
   }, []);
 
   useEffect(() => {
-    if (!selectedRelayId) return;
+    activeRange.current = trafficRange;
     const poll = () => {
-      if (document.visibilityState === "visible") void loadSnapshot(selectedRelayId, trafficRange);
+      if (document.visibilityState === "visible") void loadSnapshot();
     };
     poll();
     const interval = window.setInterval(poll, POLL_INTERVAL_MS);
     document.addEventListener("visibilitychange", poll);
     return () => {
+      activeRange.current = null;
+      snapshotGeneration.current += 1;
+      snapshotInFlight.current = null;
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", poll);
     };
-  }, [loadSnapshot, selectedRelayId, trafficRange]);
-
-  const createRelay = async (values: CreateWireGuardRelay) => {
-    try {
-      const created = await createWireGuardRelay(values);
-      setCreateRelayOpen(false);
-      setAgentToken(created.agentToken);
-      relayForm.resetFields();
-      setRelays([created]);
-      await loadSnapshot(created.id, trafficRange);
-    } catch (error) {
-      message.error(errorMessage(error, "Не удалось создать relay"));
-    }
-  };
+  }, [loadSnapshot, trafficRange]);
 
   const createPeer = async () => {
-    if (!selected || !peerName.trim()) return;
+    if (!peerName.trim() || creatingPeer) return;
+    setCreatingPeer(true);
     try {
-      const created = await createWireGuardPeer(selected.id, {
+      const created = await createWireGuardPeer(relay.id, {
         name: peerName.trim(),
         category: peerCategory.trim() || DEFAULT_PEER_CATEGORY,
       });
@@ -400,9 +493,11 @@ export default function WireGuardPage() {
       setPeerCategory(DEFAULT_PEER_CATEGORY);
       setCreatePeerOpen(false);
       setCredentials(created);
-      await loadSnapshot(selected.id, trafficRange);
+      await loadSnapshot(true);
     } catch (error) {
-      message.error(errorMessage(error, "Не удалось добавить устройство"));
+      notifications.error(errorMessage(error, "Не удалось добавить устройство"));
+    } finally {
+      setCreatingPeer(false);
     }
   };
 
@@ -412,22 +507,20 @@ export default function WireGuardPage() {
   };
 
   const showCredentials = async (peer: WireGuardPeer) => {
-    if (!selected) return;
     try {
-      setCredentials(await fetchWireGuardPeerCredentials(selected.id, peer.id));
+      setCredentials(await fetchWireGuardPeerCredentials(relay.id, peer.id));
     } catch (error) {
-      message.error(errorMessage(error, "Не удалось получить конфиг"));
+      notifications.error(errorMessage(error, "Не удалось получить конфиг"));
     }
   };
 
   const setPeerEnabled = async (peer: WireGuardPeer, enabled: boolean) => {
-    if (!selected) return;
     try {
-      const updated = await setWireGuardPeerEnabled(selected.id, peer.id, enabled);
+      const updated = await setWireGuardPeerEnabled(relay.id, peer.id, enabled);
       setPeers((items) => items.map((item) => item.id === updated.id ? { ...item, ...updated, traffic: item.traffic } : item));
-      void loadSnapshot(selected.id, trafficRange, true);
+      void loadSnapshot(true);
     } catch (error) {
-      message.error(errorMessage(error, "Не удалось изменить устройство"));
+      notifications.error(errorMessage(error, "Не удалось изменить устройство"));
     }
   };
 
@@ -437,10 +530,10 @@ export default function WireGuardPage() {
   };
 
   const savePeerEditor = async () => {
-    if (!selected || !editingPeer) return;
+    if (!editingPeer) return;
     try {
       const values = await peerEditForm.validateFields();
-      const updated = await updateWireGuardPeer(selected.id, editingPeer.id, {
+      const updated = await updateWireGuardPeer(relay.id, editingPeer.id, {
         name: values.name.trim(),
         category: values.category.trim(),
       });
@@ -448,50 +541,50 @@ export default function WireGuardPage() {
       setPeers((items) => items.map((item) => item.id === updated.id ? { ...item, ...updated, traffic: item.traffic } : item));
       setMetricsPeer((current) => current?.id === updated.id ? { ...current, ...updated, traffic: current.traffic } : current);
       setEditingPeer(null);
-      message.success("Устройство обновлено");
-      void loadSnapshot(selected.id, trafficRange, true);
+      notifications.success("Устройство обновлено");
+      void loadSnapshot(true);
     } catch (error) {
       if (typeof error === "object" && error !== null && "errorFields" in error) return;
-      message.error(errorMessage(error, "Не удалось обновить устройство"));
+      notifications.error(errorMessage(error, "Не удалось обновить устройство"));
     }
   };
 
   const persistPeerOrder = async (next: WireGuardPeer[]) => {
-    if (!selected || peerOrderPending) return;
+    if (peerOrderPending) return;
     const previous = peers;
     const normalized = normalizePeerOrder(next);
     snapshotGeneration.current += 1;
     setPeers(normalized);
     setPeerOrderPending(true);
     try {
-      await reorderWireGuardPeers(selected.id, normalized.map((peer) => ({
+      await reorderWireGuardPeers(relay.id, normalized.map((peer) => ({
         peerId: peer.id,
         category: peer.category,
       })));
-      void loadSnapshot(selected.id, trafficRange, true);
+      void loadSnapshot(true);
     } catch (error) {
       setPeers(previous);
-      message.error(errorMessage(error, "Не удалось сохранить порядок устройств"));
+      notifications.error(errorMessage(error, "Не удалось сохранить порядок устройств"));
     } finally {
       setPeerOrderPending(false);
     }
   };
 
   const persistCategoryOrder = async (next: WireGuardPeerCategory[]) => {
-    if (!selected || categoryOrderPending) return;
+    if (categoryOrderPending) return;
     const previous = categories;
     const normalized = next.map((category, sortOrder) => ({ ...category, sortOrder }));
     snapshotGeneration.current += 1;
     setCategories(normalized);
     setCategoryOrderPending(true);
     try {
-      await reorderWireGuardPeerCategories(selected.id, normalized.map((category) => ({
+      await reorderWireGuardPeerCategories(relay.id, normalized.map((category) => ({
         categoryId: category.id,
       })));
-      void loadSnapshot(selected.id, trafficRange, true);
+      void loadSnapshot(true);
     } catch (error) {
       setCategories(previous);
-      message.error(errorMessage(error, "Не удалось сохранить порядок категорий"));
+      notifications.error(errorMessage(error, "Не удалось сохранить порядок категорий"));
     } finally {
       setCategoryOrderPending(false);
     }
@@ -508,18 +601,18 @@ export default function WireGuardPage() {
   };
 
   const saveCategory = async () => {
-    if (!selected || !categoryEditor || !categoryName.trim()) return;
+    if (!categoryEditor || !categoryName.trim()) return;
     setCategoryMutationPending(true);
     try {
       if (categoryEditor.mode === "create") {
-        const created = await createWireGuardPeerCategory(selected.id, categoryName.trim());
+        const created = await createWireGuardPeerCategory(relay.id, categoryName.trim());
         snapshotGeneration.current += 1;
         setCategories((current) => [...current, created].sort((a, b) => a.sortOrder - b.sortOrder));
-        message.success(`Категория «${created.name}» создана`);
+        notifications.success(`Категория «${created.name}» создана`);
       } else if (categoryEditor.category) {
         const previousName = categoryEditor.category.name;
         const updated = await updateWireGuardPeerCategory(
-          selected.id,
+          relay.id,
           categoryEditor.category.id,
           categoryName.trim(),
         );
@@ -528,19 +621,18 @@ export default function WireGuardPage() {
         setPeers((current) => current.map((peer) => (
           peer.category === previousName ? { ...peer, category: updated.name } : peer
         )));
-        message.success("Категория переименована");
+        notifications.success("Категория переименована");
       }
       setCategoryEditor(null);
-      void loadSnapshot(selected.id, trafficRange, true);
+      void loadSnapshot(true);
     } catch (error) {
-      message.error(errorMessage(error, "Не удалось сохранить категорию"));
+      notifications.error(errorMessage(error, "Не удалось сохранить категорию"));
     } finally {
       setCategoryMutationPending(false);
     }
   };
 
   const confirmDeleteCategory = (category: WireGuardPeerCategory) => {
-    if (!selected) return;
     modal.confirm({
       title: `Удалить категорию «${category.name}»?`,
       content: "Пустая категория исчезнет из этого списка.",
@@ -549,13 +641,13 @@ export default function WireGuardPage() {
       cancelText: "Отмена",
       onOk: async () => {
         try {
-          await deleteWireGuardPeerCategory(selected.id, category.id);
+          await deleteWireGuardPeerCategory(relay.id, category.id);
           snapshotGeneration.current += 1;
           setCategories((current) => current.filter((item) => item.id !== category.id));
-          message.success("Категория удалена");
-          void loadSnapshot(selected.id, trafficRange, true);
+          notifications.success("Категория удалена");
+          void loadSnapshot(true);
         } catch (error) {
-          message.error(errorMessage(error, "Не удалось удалить категорию"));
+          notifications.error(errorMessage(error, "Не удалось удалить категорию"));
           throw error;
         }
       },
@@ -566,21 +658,20 @@ export default function WireGuardPage() {
     if (!selected || selected.exitPreference === preference) return;
     setExitPreferencePending(true);
     try {
-      const updated = await setWireGuardExitPreference(selected.id, preference);
-      setRelays((items) => items.map((item) => item.id === updated.id ? updated : item));
+      const updated = await setWireGuardExitPreference(relay.id, preference);
+      setSelected(updated);
       // A regular poll may already be in flight with the previous preference.
       // Force a newer generation so that stale polling data cannot roll the
       // optimistic state back after this mutation has succeeded.
-      void loadSnapshot(selected.id, trafficRange, true);
+      void loadSnapshot(true);
     } catch (error) {
-      message.error(errorMessage(error, "Не удалось переключить главный сервер"));
+      notifications.error(errorMessage(error, "Не удалось переключить главный сервер"));
     } finally {
       setExitPreferencePending(false);
     }
   };
 
   const confirmDeletePeer = (peer: WireGuardPeer) => {
-    if (!selected) return;
     modal.confirm({
       title: `Удалить ${peer.name}?`,
       content: "Устройство потеряет доступ, а его адрес освободится.",
@@ -589,7 +680,7 @@ export default function WireGuardPage() {
       cancelText: "Отмена",
       onOk: async () => {
         try {
-          await deleteWireGuardPeer(selected.id, peer.id);
+          await deleteWireGuardPeer(relay.id, peer.id);
           snapshotGeneration.current += 1;
           setPeers((items) => items.filter((item) => item.id !== peer.id));
           setMetricPreviews((items) => {
@@ -598,10 +689,10 @@ export default function WireGuardPage() {
             return next;
           });
           if (metricsPeer?.id === peer.id) setMetricsPeer(null);
-          message.success(`${peer.name} удалён`);
-          void loadSnapshot(selected.id, trafficRange, true);
+          notifications.success(`${peer.name} удалён`);
+          void loadSnapshot(true);
         } catch (error) {
-          message.error(errorMessage(error, "Не удалось удалить устройство"));
+          notifications.error(errorMessage(error, "Не удалось удалить устройство"));
           throw error;
         }
       },
@@ -683,15 +774,11 @@ export default function WireGuardPage() {
   };
 
   return (
-    <PageLayout title="VPN">
+    <>
       {modalContext}
+      {messageContext}
       <section className="wireguard-page" aria-label="Состояние VPN">
-        {initialLoading ? (
-          <div className="wireguard-loading-shell" aria-busy="true" aria-label="Загрузка VPN">
-            <span className="wireguard-loading-line wireguard-loading-line--status" />
-            <span className="wireguard-loading-line wireguard-loading-line--peer" />
-          </div>
-        ) : selected ? (
+        {selected ? (
           <>
             <header className="wireguard-status-strip">
               {(() => {
@@ -745,7 +832,7 @@ export default function WireGuardPage() {
               preference={selected.exitPreference}
               pending={exitPreferencePending}
               applying={selected.appliedRevision !== selected.desiredRevision}
-              onPreferenceChange={(preference) => void changeExitPreference(preference)}
+              onPreferenceChange={client === "WireGuard" ? changeExitPreference : undefined}
             />
             <WireGuardExitHealthChart history={exitHealthHistory} />
 
@@ -804,7 +891,7 @@ export default function WireGuardPage() {
                     <span className="wireguard-peer-add__icon" aria-hidden="true"><PlusOutlined /></span>
                     <span>
                       <strong>Добавить устройство</strong>
-                      <small>Создать новый WireGuard-профиль</small>
+                      <small>Создать новый {client}-профиль</small>
                     </span>
                   </button>
                 </article>
@@ -832,8 +919,10 @@ export default function WireGuardPage() {
               </dl>
               <div className="wireguard-infrastructure__actions">
                 <Button onClick={async () => {
-                  try { setAgentToken((await rotateWireGuardAgentToken(selected.id)).agentToken); }
-                  catch (error) { message.error(errorMessage(error, "Не удалось сменить токен")); }
+                  try {
+                    const { agentToken } = await rotateWireGuardAgentToken(relay.id);
+                    if (activeRange.current !== null) onAgentToken(agentToken);
+                  } catch (error) { notifications.error(errorMessage(error, "Не удалось сменить токен")); }
                 }}>Сменить agent token</Button>
                 <Button danger onClick={() => modal.confirm({
                   title: "Удалить relay?",
@@ -842,30 +931,16 @@ export default function WireGuardPage() {
                   okButtonProps: { danger: true },
                   cancelText: "Отмена",
                   onOk: async () => {
-                    await deleteWireGuardRelay(selected.id);
-                    snapshotGeneration.current += 1;
-                    setRelays([]);
-                    setCategories([]);
-                    setPeers([]);
-                    setMetricPreviews({});
-                    setExitHealthHistory(null);
+                    await deleteWireGuardRelay(relay.id);
+                    onDelete();
                   },
                 })}>Удалить relay</Button>
               </div>
             </details>
           </>
         ) : loadFailure ? (
-          <div className="wireguard-empty wireguard-load-error" role="alert">
-            <strong>VPN API временно недоступен</strong>
-            <span>{loadFailure}</span>
-            <Button onClick={() => void loadRelays()}>Повторить</Button>
-          </div>
-        ) : (
-          <div className="wireguard-empty">
-            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="VPN ещё не настроен" />
-            <Button type="primary" onClick={() => setCreateRelayOpen(true)}>Настроить relay</Button>
-          </div>
-        )}
+          <VpnLoadError reason={loadFailure} onRetry={() => void loadSnapshot(true)} />
+        ) : <VpnLoading />}
       </section>
 
       <Modal
@@ -873,6 +948,7 @@ export default function WireGuardPage() {
         title="Добавить устройство"
         okText="Создать и показать конфиг"
         cancelText="Отмена"
+        confirmLoading={creatingPeer}
         okButtonProps={{ disabled: !peerName.trim() }}
         onOk={() => void createPeer()}
         onCancel={() => { setCreatePeerOpen(false); setPeerName(""); setPeerCategory(peerCategories[0] ?? DEFAULT_PEER_CATEGORY); }}
@@ -950,26 +1026,8 @@ export default function WireGuardPage() {
           />
         </label>
       </Modal>
-      <Modal open={createRelayOpen} title="Настроить WireGuard relay" footer={null} onCancel={() => setCreateRelayOpen(false)}>
-        <Form
-          form={relayForm}
-          layout="vertical"
-          onFinish={(values) => void createRelay(values)}
-          initialValues={{ name: "utils → veesp", publicEndpoint: "utils.alexeyav.ru:51820", clientCidr: "10.89.0.0/24", clientDns: "1.1.1.1" }}
-        >
-          <Form.Item name="name" label="Название" rules={[{ required: true }]}><Input /></Form.Item>
-          <Form.Item name="publicEndpoint" label="Публичный адрес VPN" rules={[{ required: true }]}><Input /></Form.Item>
-          <Form.Item name="clientCidr" label="Адресная сеть устройств (CIDR)" rules={[{ required: true }]}><Input /></Form.Item>
-          <Form.Item name="clientDns" label="DNS" rules={[{ required: true }]}><Input /></Form.Item>
-          <Button type="primary" htmlType="submit">Создать</Button>
-        </Form>
-      </Modal>
-      <Modal open={agentToken !== null} title="Одноразовый agent token" onCancel={() => setAgentToken(null)} onOk={() => setAgentToken(null)}>
-        <Typography.Paragraph type="warning">Сохраните в root-only файл: после закрытия API его больше не покажет.</Typography.Paragraph>
-        <Input.TextArea readOnly rows={3} value={agentToken ?? ""} />
-      </Modal>
-      <WireGuardCredentialsModal open={credentials !== null} credentials={credentials} onClose={() => setCredentials(null)} />
-      <WireGuardPeerMetricsDrawer relayId={selected?.id ?? null} peer={metricsPeer} onClose={() => setMetricsPeer(null)} />
-    </PageLayout>
+      <WireGuardCredentialsModal open={credentials !== null} credentials={credentials} client={client} onClose={() => setCredentials(null)} />
+      <WireGuardPeerMetricsDrawer relayId={relay.id} peer={metricsPeer} onClose={() => setMetricsPeer(null)} />
+    </>
   );
 }
