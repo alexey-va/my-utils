@@ -1,20 +1,17 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import NetworkPage from "./NetworkPage";
-import { nodeStatus } from "./utils";
-import type { NetworkAction, NetworkActivity, NetworkAuditEvent, NetworkDoctorReport, NetworkJob, NetworkNode, NetworkJobProgress } from "./types";
+import { groupStatus, nodeGroups, nodeStatus } from "./utils";
+import type { NetworkAuditEvent, NetworkDoctorNode, NetworkDoctorReport, NetworkJob, NetworkNode, NetworkJobProgress } from "./types";
 
 const api = vi.hoisted(() => ({
   cancelJob: vi.fn(),
   createCredential: vi.fn(),
   enrollNode: vi.fn(),
-  fetchActions: vi.fn(),
   fetchAudit: vi.fn(),
-  fetchActivity: vi.fn(),
   fetchCredentials: vi.fn(),
   fetchDoctor: vi.fn(),
   fetchJob: vi.fn(),
-  fetchJobs: vi.fn(),
   fetchNodes: vi.fn(),
   revokeCredential: vi.fn(),
   setNodeDisabled: vi.fn(),
@@ -25,13 +22,10 @@ vi.mock("./api", () => ({
   cancelNetworkJob: api.cancelJob,
   createNetworkCredential: api.createCredential,
   enrollNetworkNode: api.enrollNode,
-  fetchNetworkActions: api.fetchActions,
   fetchNetworkAudit: api.fetchAudit,
-  fetchNetworkActivity: api.fetchActivity,
   fetchNetworkCredentials: api.fetchCredentials,
   fetchNetworkDoctor: api.fetchDoctor,
   fetchNetworkJob: api.fetchJob,
-  fetchNetworkJobs: api.fetchJobs,
   fetchNetworkNodes: api.fetchNodes,
   revokeNetworkCredential: api.revokeCredential,
   setNetworkNodeDisabled: api.setNodeDisabled,
@@ -53,57 +47,13 @@ const node: NetworkNode = {
   disabled: false,
 };
 
-const readAction: NetworkAction = {
-  name: "health.check",
-  description: "Проверить доступность сервисов",
-  mutating: false,
-  scope: "read",
-};
-
-const workflowPlanAction: NetworkAction = {
-  name: "workflow.plan",
-  description: "Проверить план деплоя на узле",
-  mutating: false,
-  scope: "read",
-};
 const workflowReconcileAction = "workflow.reconcile";
-
-const mutatingAction: NetworkAction = {
-  name: "service.restart",
-  description: "Перезапустить сервис",
-  mutating: true,
-  scope: "control",
-};
-
-const runtimeAction: NetworkAction = {
-  name: "runtime.status",
-  description: "Проверить runtime",
-  mutating: false,
-  scope: "read",
-};
-
-const fileAction: NetworkAction = {
-  name: "file.list",
-  description: "Список файлов",
-  mutating: false,
-  scope: "read",
-};
-
-const limitedNode: NetworkNode = {
-  ...node,
-  id: "node-2",
-  name: "backend-prod",
-  hostname: "backend.example",
-  roots: ["/srv/backend"],
-  runtimes: ["python-3.12"],
-  actions: [runtimeAction.name, fileAction.name],
-};
 
 const job: NetworkJob = {
   id: "job-1",
   request: {
     node_id: node.id,
-    action: readAction.name,
+    action: "health.check",
     args: {},
     idempotency_key: "old-key",
     timeout_seconds: 60,
@@ -112,33 +62,6 @@ const job: NetworkJob = {
   state: "queued",
   created_at: "2026-09-11T09:59:00.000Z",
   cancel_requested: false,
-};
-
-const activity: NetworkActivity = {
-  window: "24h",
-  from: "2026-09-11T00:00:00.000Z",
-  to: "2026-09-12T00:00:00.000Z",
-  bucket_seconds: 1_800,
-  basis: "job_created_at",
-  coverage: { retained_jobs: 4, archived_in_window: 1, oldest_job_at: "2026-09-10T00:00:00.000Z" },
-  totals: {
-    requests: 2,
-    succeeded: 1,
-    failed: 0,
-    cancelled: 0,
-    unknown: 0,
-    pending: 1,
-    queue_ms: { samples: 1, mean_ms: 12, p95_ms: 12 },
-    execution_ms: { samples: 1, mean_ms: 240, p95_ms: 240 },
-    transfer_bytes: 1_024,
-    transfer_samples: 1,
-    transfer_unknown: 0,
-  },
-  buckets: [
-    { start: "2026-09-11T00:00:00.000Z", end: "2026-09-11T00:30:00.000Z", requests: 2, succeeded: 1, failed: 0, cancelled: 0, unknown: 0, pending: 1, queue_ms: { samples: 1, mean_ms: 12, p95_ms: 12 }, execution_ms: { samples: 1, mean_ms: 240, p95_ms: 240 }, transfer_bytes: 1_024, transfer_samples: 1, transfer_unknown: 0 },
-    { start: "2026-09-11T00:30:00.000Z", end: "2026-09-11T01:00:00.000Z", requests: 0, succeeded: 0, failed: 0, cancelled: 0, unknown: 0, pending: 0, queue_ms: { samples: 0 }, execution_ms: { samples: 0 }, transfer_bytes: 0, transfer_samples: 0, transfer_unknown: 0 },
-  ],
-  actions: [{ action: "health.check", requests: 2, succeeded: 1, failed: 0, cancelled: 0, unknown: 0, pending: 1, queue_ms: { samples: 1, mean_ms: 12, p95_ms: 12 }, execution_ms: { samples: 1, mean_ms: 240, p95_ms: 240 }, transfer_bytes: 1_024, transfer_samples: 1, transfer_unknown: 0 }],
 };
 
 const doctorReport: NetworkDoctorReport = {
@@ -150,12 +73,9 @@ const doctorReport: NetworkDoctorReport = {
 };
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  vi.resetAllMocks();
   api.fetchNodes.mockResolvedValue({ nodes: [node] });
-  api.fetchActions.mockResolvedValue({ actions: [readAction, mutatingAction, runtimeAction, fileAction] });
   api.fetchAudit.mockResolvedValue({ events: [] });
-  api.fetchActivity.mockResolvedValue(activity);
-  api.fetchJobs.mockResolvedValue({ jobs: [] });
   api.fetchCredentials.mockResolvedValue({ credentials: [] });
   api.fetchDoctor.mockResolvedValue(doctorReport);
   api.fetchJob.mockResolvedValue(job);
@@ -169,200 +89,114 @@ afterEach(() => {
 });
 
 async function waitForLoadedPage() {
-  await waitFor(() => expect(screen.getByTestId("network-submit")).toBeInTheDocument());
+  await screen.findByText(node.name, { selector: ".network-node__name" });
 }
 
 describe("NetworkPage", () => {
-  it("classifies heartbeat and disabled nodes at the 90 second boundary", () => {
-    const now = Date.parse("2026-09-11T10:00:00.000Z");
-    expect(nodeStatus(node, now)).toBe("online");
-    expect(nodeStatus({ ...node, last_seen: "2026-09-11T09:58:30.000Z" }, now)).toBe("offline");
-    expect(nodeStatus({ ...node, disabled: true }, now)).toBe("disabled");
+  it("uses the gateway heartbeat boundaries, including missing and disabled nodes", () => {
+    const now = Date.parse("2026-09-11T10:00:00Z");
+    const entry = (age: number) => ({ node: { ...node, last_seen: new Date(now - age).toISOString() }, issues: [] });
+    expect(nodeStatus(entry(45_000), now)).toBe("online");
+    expect(nodeStatus(entry(45_001), now)).toBe("stale");
+    expect(nodeStatus(entry(120_000), now)).toBe("stale");
+    expect(nodeStatus(entry(120_001), now)).toBe("offline");
+    expect(nodeStatus({ ...entry(0), issues: [{ code: "stale", severity: "warning", message: "" }] }, now)).toBe("stale");
+    for (const last_seen of [null, "0001-01-01T00:00:00Z", "invalid"]) {
+      expect(nodeStatus({ node: { ...node, last_seen }, issues: [] }, now)).toBe("unknown");
+    }
+    expect(nodeStatus({ node: { ...node, last_seen: null }, issues: [{ code: "offline", severity: "error", message: "" }] }, now)).toBe("offline");
+    expect(nodeStatus({ node: { ...node, disabled: true }, issues: [] }, now)).toBe("disabled");
   });
 
-  it("refreshes node heartbeats before a fresh last_seen can age past 90 seconds", async () => {
+  it("pairs only the matching root identity on the same host", () => {
+    const entry = (id: string, hostname: string): NetworkDoctorNode => ({ node: { ...node, id, hostname }, issues: [] });
+    const main = entry("gercena", "grocer");
+    const root = entry("gercena-root", "Grocer.");
+    const other = entry("velocity", "grocer");
+    expect(nodeGroups([root, other, main])).toEqual([[other], [main, root]]);
+    expect(nodeGroups([main, entry("gercena-root", "other")])).toHaveLength(2);
+    expect(nodeGroups([main, entry("other-root", "grocer")])).toHaveLength(2);
+    for (const host of ["", "localhost", "localhost.localdomain", "127.0.0.1", "::1"]) {
+      expect(nodeGroups([entry("node", host), entry("node-root", host)])).toHaveLength(2);
+    }
+    expect(groupStatus(["online", "offline"])).toBe("partial");
+  });
+
+  it("shows a physical node once and reports a late root agent without exposing fingerprints or raw codes", async () => {
+    const rootNode = { ...node, id: node.id + "-root", name: "root account", last_seen: "2026-09-11T09:52:30Z" };
+    api.fetchDoctor.mockResolvedValue({
+      ...doctorReport,
+      nodes: [
+        { node: { ...node, diagnostics: { build: { revision: "a".repeat(40) }, config_sha256: "b".repeat(64) } }, issues: [{ code: "revision_mismatch", severity: "warning" }, { code: "helpers_mismatch", severity: "warning" }] },
+        { node: rootNode, issues: [{ code: "offline", severity: "error" }] },
+        { node: { ...node, id: "disabled", name: "Старый узел", disabled: true }, issues: [] },
+      ],
+    });
+    render(<NetworkPage />);
+    const list = await screen.findByRole("list", { name: "Состояние узлов" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(list).getByText(node.name)).toBeVisible();
+    expect(within(list).getByText("Частично на связи")).toBeVisible();
+    expect(list).toHaveTextContent("Последний отклик агента с правами root — 7 минут назад");
+    expect(list).toHaveTextContent("Обновите сборку и служебные модули основного агента до версии шлюза");
+    for (const value of ["root account", "Старый узел", node.hostname, "revision_mismatch", "b".repeat(64), "устаревшая версия"]) {
+      expect(list).not.toHaveTextContent(value);
+    }
+    expect(screen.getByText("Отключённые узлы")).toBeVisible();
+    expect(screen.getByRole("button", { name: "История" })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("Выполнить действие")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Обновить/ })).not.toBeInTheDocument();
+    expect(api.fetchAudit).not.toHaveBeenCalled();
+  });
+
+  it("ages the last response while a refresh is pending and does not overlap requests", async () => {
     vi.useFakeTimers();
-    vi.setSystemTime(Date.parse("2026-09-11T10:00:00.000Z"));
-    api.fetchNodes.mockImplementation(async () => ({ nodes: [{ ...node, last_seen: new Date().toISOString() }] }));
-
+    vi.setSystemTime(new Date(doctorReport.checked_at));
+    const pending = deferred<NetworkDoctorReport>();
+    api.fetchDoctor.mockResolvedValueOnce(doctorReport).mockReturnValue(pending.promise);
     render(<NetworkPage />);
+    await act(async () => {});
+    expect(screen.getByText("На связи")).toBeVisible();
+    await act(async () => { await vi.advanceTimersByTimeAsync(31_000); });
+    expect(screen.getByText("Отклик задерживается")).toBeVisible();
+    await act(async () => { await vi.advanceTimersByTimeAsync(61_000); });
+    expect(screen.getByText("Нет связи")).toBeVisible();
+    expect(api.fetchDoctor).toHaveBeenCalledTimes(2);
     await act(async () => {
-      await Promise.resolve();
-      await Promise.resolve();
+      pending.resolve({ ...doctorReport, checked_at: new Date().toISOString(), nodes: [{ node: { ...node, last_seen: new Date().toISOString() }, issues: [] }] });
+      await pending.promise;
     });
-    expect(screen.getAllByText("Онлайн").length).toBeGreaterThan(0);
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(95_000);
-    });
-
-    expect(api.fetchNodes.mock.calls.length).toBeGreaterThanOrEqual(4);
-    expect(screen.getAllByText("Онлайн").length).toBeGreaterThan(0);
+    expect(screen.getByText("На связи")).toBeVisible();
+    expect(screen.getByText("только что")).toBeVisible();
+    expect(api.fetchAudit).not.toHaveBeenCalled();
   }, 15000);
 
-  it("does not start another background refresh while the previous request is pending", async () => {
-    vi.useFakeTimers();
+  it("falls back to node heartbeats and explains missing information", async () => {
+    api.fetchDoctor.mockRejectedValue(new Error("Unavailable"));
+    api.fetchNodes.mockResolvedValue({ nodes: [{ ...node, last_seen: null }] });
     render(<NetworkPage />);
-    await act(async () => {
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-
-    const pendingJobs = deferred<{ jobs: NetworkJob[] }>();
-    const pendingNodes = deferred<{ nodes: NetworkNode[] }>();
-    api.fetchJobs.mockReturnValue(pendingJobs.promise);
-    api.fetchNodes.mockReturnValue(pendingNodes.promise);
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(90_000);
-    });
-
-    expect(api.fetchJobs).toHaveBeenCalledTimes(2);
-    expect(api.fetchNodes).toHaveBeenCalledTimes(2);
-
-    await act(async () => {
-      pendingJobs.resolve({ jobs: [] });
-      pendingNodes.resolve({ nodes: [node] });
-      await Promise.all([pendingJobs.promise, pendingNodes.promise]);
-      await vi.advanceTimersByTimeAsync(5_000);
-    });
-
-    expect(api.fetchJobs).toHaveBeenCalledTimes(3);
-    expect(api.fetchNodes).toHaveBeenCalledTimes(2);
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(25_000);
-    });
-
-    expect(api.fetchNodes).toHaveBeenCalledTimes(3);
-  }, 15000);
-
-  it("limits actions to the selected node and rebuilds samples for its roots and runtimes", async () => {
-    api.fetchNodes.mockResolvedValue({ nodes: [node, limitedNode] });
-    render(<NetworkPage />);
-
     await waitForLoadedPage();
-    expect(screen.getByText("health.check", { selector: ".network-action code" })).toBeInTheDocument();
-    fireEvent.click(screen.getByText("backend-prod", { selector: ".network-node strong" }));
-
-    await waitFor(() => {
-      expect(screen.queryByText("health.check", { selector: ".network-action code" })).not.toBeInTheDocument();
-      expect(screen.getByText("runtime.status", { selector: ".network-action code" })).toBeInTheDocument();
-    });
-    expect(screen.getByLabelText("JSON arguments")).toHaveValue(JSON.stringify({ runtime: "python-3.12" }, null, 2));
-
-    fireEvent.click(screen.getByText("file.list", { selector: ".network-action code" }));
-    expect(screen.getByLabelText("JSON arguments")).toHaveValue(JSON.stringify({ root: "/srv/backend", path: "." }, null, 2));
+    expect(screen.getByText("Связь неизвестна")).toBeVisible();
+    expect(screen.getByText("Нет данных о последнем отклике")).toBeVisible();
+    expect(screen.getByText("Сведения о сборках сейчас недоступны.")).toBeVisible();
   });
 
-  it("submits a read action with a Web Crypto idempotency key", async () => {
+  it("keeps retired nodes available for explicit reactivation", async () => {
+    api.fetchDoctor.mockResolvedValue({ ...doctorReport, nodes: [{ node: { ...node, disabled: true }, issues: [] }] });
+    api.setNodeDisabled.mockResolvedValue(node);
     render(<NetworkPage />);
-
-    await waitForLoadedPage();
-    fireEvent.click(screen.getByTestId("network-submit"));
-
-    await waitFor(() => expect(api.submitJob).toHaveBeenCalledTimes(1));
-    const request = api.submitJob.mock.calls[0][0] as NetworkJob["request"];
-    expect(request).toMatchObject({ node_id: node.id, action: readAction.name, args: {} });
-    expect(request.idempotency_key).toMatch(/^[0-9a-f-]{36}$/);
-    expect(request.timeout_seconds).toBe(60);
-  });
-
-  it("does not replace an opened job when a submitted job resolves later", async () => {
-    const submitted = deferred<NetworkJob>();
-    const submittedJob: NetworkJob = { ...job, id: "job-submitted", result: { ok: true, stdout: "stale submit result" } };
-    api.fetchJobs.mockResolvedValue({ jobs: [job] });
-    api.fetchJob.mockResolvedValue({ ...job, result: { ok: true, stdout: "opened job result" } });
-    api.submitJob.mockReturnValue(submitted.promise);
-
-    render(<NetworkPage />);
-
-    await waitForLoadedPage();
-    fireEvent.click(screen.getByTestId("network-submit"));
-    await waitFor(() => expect(api.submitJob).toHaveBeenCalledTimes(1));
-    fireEvent.click(await screen.findByRole("button", { name: "Открыть" }));
-    expect(await screen.findByText("opened job result")).toBeInTheDocument();
-
-    await act(async () => {
-      submitted.resolve(submittedJob);
-      await submitted.promise;
-    });
-    expect(screen.getByText("opened job result")).toBeInTheDocument();
-    expect(screen.queryByText("stale submit result")).not.toBeInTheDocument();
-  }, 15000);
-
-  it("keeps an uncertain submit retry key after switching drawers", async () => {
-    const submitted = deferred<NetworkJob>();
-    const retryResponse = deferred<NetworkJob>();
-    const secondJob: NetworkJob = { ...job, id: "job-second", request: { ...job.request, idempotency_key: "second-key" }, result: { ok: true, stdout: "opened second job" } };
-    api.fetchJobs.mockResolvedValue({ jobs: [job, secondJob] });
-    api.fetchJob.mockImplementation((jobID: string) => Promise.resolve(jobID === secondJob.id ? secondJob : job));
-    api.submitJob.mockReturnValueOnce(submitted.promise).mockReturnValueOnce(retryResponse.promise);
-
-    render(<NetworkPage />);
-
-    await waitForLoadedPage();
-    fireEvent.click(screen.getByTestId("network-submit"));
-    await waitFor(() => expect(api.submitJob).toHaveBeenCalledTimes(1));
-    fireEvent.click((await screen.findAllByRole("button", { name: "Открыть" }))[1]);
-    expect(await screen.findByText("opened second job")).toBeInTheDocument();
-
-    await act(async () => {
-      submitted.reject(new Error("response lost after server acceptance"));
-      await submitted.promise.catch(() => undefined);
-    });
-    const retry = await screen.findByTestId("network-retry");
-    expect(screen.getByText("opened second job")).toBeInTheDocument();
-
-    fireEvent.click(retry);
-    await waitFor(() => expect(api.submitJob).toHaveBeenCalledTimes(2));
-    const originalRequest = api.submitJob.mock.calls[0][0] as NetworkJob["request"];
-    const retryRequest = api.submitJob.mock.calls[1][0] as NetworkJob["request"];
-    expect(retryRequest).toMatchObject({ action: originalRequest.action, args: originalRequest.args });
-    expect(retryRequest.idempotency_key).toBe(originalRequest.idempotency_key);
-    expect(screen.getByText("opened second job")).toBeInTheDocument();
-  }, 15000);
-
-  it("uses a long default timeout for workflow actions and submits 1800 without truncation", async () => {
-    api.fetchNodes.mockResolvedValue({ nodes: [{ ...node, actions: [workflowPlanAction.name, readAction.name] }] });
-    api.fetchActions.mockResolvedValue({ actions: [workflowPlanAction, readAction] });
-    api.submitJob.mockResolvedValue({ ...job, request: { ...job.request, action: workflowPlanAction.name, timeout_seconds: 1_800 } });
-
-    render(<NetworkPage />);
-
-    await waitForLoadedPage();
-    expect(screen.getByRole("spinbutton")).toHaveValue(1_800);
-    fireEvent.click(screen.getByText(readAction.name, { selector: ".network-action code" }));
-    expect(screen.getByRole("spinbutton")).toHaveValue(60);
-    fireEvent.click(screen.getByText(workflowPlanAction.name, { selector: ".network-action code" }));
-    expect(screen.getByRole("spinbutton")).toHaveValue(1_800);
-    fireEvent.click(screen.getByTestId("network-submit"));
-
-    await waitFor(() => expect(api.submitJob).toHaveBeenCalledTimes(1));
-    expect((api.submitJob.mock.calls[0][0] as NetworkJob["request"]).timeout_seconds).toBe(1_800);
-  });
-
-  it("keeps the same idempotency key for a manual retry after a failed request", async () => {
-    api.submitJob.mockRejectedValueOnce(new Error("temporary network failure")).mockResolvedValueOnce(job);
-    render(<NetworkPage />);
-
-    await waitForLoadedPage();
-    fireEvent.click(screen.getByTestId("network-submit"));
-    await waitFor(() => expect(api.submitJob).toHaveBeenCalledTimes(1));
-    const retry = await screen.findByTestId("network-retry");
-    const firstRequest = api.submitJob.mock.calls[0][0] as NetworkJob["request"];
-
-    fireEvent.click(retry);
-    await waitFor(() => expect(api.submitJob).toHaveBeenCalledTimes(2));
-    const secondRequest = api.submitJob.mock.calls[1][0] as NetworkJob["request"];
-    expect(secondRequest.idempotency_key).toBe(firstRequest.idempotency_key);
-    expect(screen.queryByTestId("network-retry")).not.toBeInTheDocument();
+    expect(await screen.findByText("Все узлы отключены")).toBeVisible();
+    fireEvent.click(screen.getByText("Отключённые узлы"));
+    fireEvent.click(screen.getByRole("button", { name: "Включить" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Включить" }));
+    await waitFor(() => expect(api.setNodeDisabled).toHaveBeenCalledWith(node.id, false));
+    expect(await screen.findByRole("list", { name: "Состояние узлов" })).toHaveTextContent(node.name);
   });
 
   it("enrolls a new node id even when the gateway has no registered nodes", async () => {
     const token = "one-time-enrollment-token";
-    api.fetchNodes.mockResolvedValueOnce({ nodes: [] });
-    api.fetchActions.mockResolvedValueOnce({ actions: [] });
+    api.fetchDoctor.mockResolvedValue({ ...doctorReport, nodes: [] });
     api.enrollNode.mockResolvedValue({ name: "velocity-prod", node_id: "velocity-prod-01", token, expires_at: "2026-09-11T10:10:00Z" });
 
     render(<NetworkPage />);
@@ -380,29 +214,23 @@ describe("NetworkPage", () => {
     expect(within(secretModal as HTMLElement).getByText(/rcnet enroll --config/)).not.toHaveTextContent(token);
   }, 15000);
 
-  it("refreshes an open job detail when the queue reports a new state", async () => {
-    const succeededJob: NetworkJob = {
+  it("refreshes an open running job independently of the collapsed or paged history", async () => {
+    mockJobEvents(job);
+    api.fetchJob.mockResolvedValueOnce(job).mockResolvedValueOnce({
       ...job,
       state: "succeeded",
-      completed_at: "2026-09-11T10:00:03.000Z",
       result: { ok: true, stdout: "gateway ok", exit_code: 0 },
-    };
-    let currentJobs = [job];
-    api.fetchJobs.mockImplementation(() => Promise.resolve({ jobs: currentJobs }));
-    api.fetchJob.mockResolvedValueOnce(job).mockResolvedValueOnce(succeededJob);
-
+    });
     render(<NetworkPage />);
-
-    await waitFor(() => expect(screen.getByRole("button", { name: "Открыть" })).toBeInTheDocument());
-    fireEvent.click(screen.getByRole("button", { name: "Открыть" }));
-    await waitFor(() => expect(api.fetchJob).toHaveBeenCalledTimes(1));
-    expect(screen.getAllByText("В очереди").length).toBeGreaterThan(0);
-
-    currentJobs = [succeededJob];
-    fireEvent.click(screen.getByTestId("network-refresh"));
-    await waitFor(() => expect(api.fetchJob).toHaveBeenCalledTimes(2));
-    expect((await screen.findAllByText("Успешно")).length).toBeGreaterThan(0);
-    expect(screen.getByText("gateway ok")).toBeInTheDocument();
+    await openHistory();
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByRole("button", { name: "Открыть задание" }));
+    await act(async () => {});
+    expect(screen.getByText("В очереди")).toBeVisible();
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+    expect(screen.getByText("gateway ok")).toBeVisible();
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(api.fetchJob).toHaveBeenCalledTimes(2);
   }, 15000);
 
   it("keeps the newest job drawer when detail responses finish out of order", async () => {
@@ -410,12 +238,13 @@ describe("NetworkPage", () => {
     const secondJob = { ...job, id: "job-second", request: { ...job.request, idempotency_key: "second-key" } };
     const firstDetail = deferred<NetworkJob>();
     const secondDetail = deferred<NetworkJob>();
-    api.fetchJobs.mockResolvedValue({ jobs: [firstJob, secondJob] });
+    mockJobEvents(firstJob, secondJob);
     api.fetchJob.mockImplementation((jobID: string) => jobID === firstJob.id ? firstDetail.promise : secondDetail.promise);
 
     render(<NetworkPage />);
 
-    const openButtons = await screen.findAllByRole("button", { name: "Открыть" });
+    await openHistory();
+    const openButtons = await screen.findAllByRole("button", { name: "Открыть задание" });
     fireEvent.click(openButtons[0]);
     await waitFor(() => expect(api.fetchJob).toHaveBeenCalledWith(firstJob.id));
     fireEvent.click(openButtons[1]);
@@ -425,14 +254,13 @@ describe("NetworkPage", () => {
       secondDetail.resolve({ ...secondJob, result: { ok: true, stdout: "newest detail" } });
       await secondDetail.promise;
     });
-    expect(screen.getByText(secondJob.id)).toBeInTheDocument();
     expect(screen.getByText("newest detail")).toBeInTheDocument();
 
     await act(async () => {
       firstDetail.resolve({ ...firstJob, result: { ok: true, stdout: "stale detail" } });
       await firstDetail.promise;
     });
-    expect(screen.getByText(secondJob.id)).toBeInTheDocument();
+    expect(screen.getByText("newest detail")).toBeInTheDocument();
     expect(screen.queryByText(firstJob.id)).not.toBeInTheDocument();
     expect(screen.queryByText("stale detail")).not.toBeInTheDocument();
   }, 15000);
@@ -455,17 +283,18 @@ describe("NetworkPage", () => {
         },
       },
     };
-    api.fetchJobs.mockResolvedValue({ jobs: [operationJob] });
+    mockJobEvents(operationJob);
     api.fetchJob.mockResolvedValue(operationJob);
 
     render(<NetworkPage />);
 
     await waitForLoadedPage();
-    fireEvent.click(await screen.findByRole("button", { name: "Открыть" }));
+    await openHistory();
+    fireEvent.click(await screen.findByRole("button", { name: "Открыть задание" }));
     expect(await screen.findByTestId("network-workflow-evidence")).toBeInTheDocument();
-    expect(within(screen.getByTestId("network-workflow-evidence")).getAllByText(operationID).length).toBeGreaterThan(0);
+    expect(screen.getByTestId("network-workflow-evidence")).not.toHaveTextContent(operationID);
     expect(screen.getByTestId("network-workflow-unconfirmed")).toHaveTextContent("не подтверждает доставку или активацию");
-    expect(screen.getByText("Хэш не совпадает")).toBeInTheDocument();
+    expect(screen.getByText("Изменён")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Сверить результат/ })).toBeInTheDocument();
   }, 15000);
 
@@ -486,14 +315,15 @@ describe("NetworkPage", () => {
       request: { ...job.request, action: workflowReconcileAction, args: { operation_id: operationID } },
     };
     const reconcile = deferred<NetworkJob>();
-    api.fetchJobs.mockResolvedValue({ jobs: [operationJob, secondJob] });
+    mockJobEvents(operationJob, secondJob);
     api.fetchJob.mockImplementation((jobID: string) => Promise.resolve(jobID === operationID ? operationJob : secondJob));
     api.submitJob.mockReturnValue(reconcile.promise);
 
     render(<NetworkPage />);
 
     await waitForLoadedPage();
-    const openButtons = await screen.findAllByRole("button", { name: "Открыть" });
+    await openHistory();
+    const openButtons = await screen.findAllByRole("button", { name: "Открыть задание" });
     fireEvent.click(openButtons[0]);
     await waitFor(() => expect(api.fetchJob).toHaveBeenCalledWith(operationID));
     await screen.findByTestId("network-workflow-evidence");
@@ -509,24 +339,25 @@ describe("NetworkPage", () => {
     expect(api.submitJob.mock.calls[0][0].idempotency_key).toMatch(/^[0-9a-f-]{36}$/);
 
     fireEvent.click(openButtons[1]);
-    await waitFor(() => expect(screen.getByText(secondJob.id)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("second detail")).toBeInTheDocument());
     await act(async () => {
       reconcile.resolve(reconcileJob);
       await reconcile.promise;
     });
-    expect(screen.getByText(secondJob.id)).toBeInTheDocument();
+    expect(screen.getByText("second detail")).toBeInTheDocument();
     expect(screen.queryByText(reconcileJob.id)).not.toBeInTheDocument();
   }, 15000);
 
   it("does not reopen the job drawer when a closed detail request resolves", async () => {
     const detail = deferred<NetworkJob>();
-    api.fetchJobs.mockResolvedValue({ jobs: [job] });
+    mockJobEvents(job);
     api.fetchJob.mockReturnValue(detail.promise);
 
     render(<NetworkPage />);
 
     await waitForLoadedPage();
-    fireEvent.click(await screen.findByRole("button", { name: "Открыть" }));
+    await openHistory();
+    fireEvent.click(await screen.findByRole("button", { name: "Открыть задание" }));
     await waitFor(() => expect(api.fetchJob).toHaveBeenCalledWith(job.id));
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.queryByText(job.id)).not.toBeInTheDocument();
@@ -554,12 +385,13 @@ describe("NetworkPage", () => {
       progress: events[52],
       events: [null, "malformed", ...events] as unknown as NetworkJobProgress[],
     };
-    api.fetchJobs.mockResolvedValue({ jobs: [{ ...job, state: "running", progress: events[52] }] });
+    mockJobEvents({ ...job, state: "running", progress: events[52] });
     api.fetchJob.mockResolvedValue(detail);
 
     render(<NetworkPage />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Открыть" }, { timeout: 15_000 }));
+    await openHistory();
+    fireEvent.click(await screen.findByRole("button", { name: "Открыть задание" }, { timeout: 15_000 }));
     const progress = await screen.findByTestId("network-job-progress");
 
     expect(progress.querySelector(".network-job-progress__current")).toHaveTextContent("phase-53");
@@ -575,29 +407,23 @@ describe("NetworkPage", () => {
   }, 15000);
 
   it("keeps the old gateway detail layout when progress fields are absent", async () => {
-    api.fetchJobs.mockResolvedValue({ jobs: [{ ...job, state: "succeeded" }] });
+    mockJobEvents({ ...job, state: "succeeded" });
     api.fetchJob.mockResolvedValue({ ...job, state: "succeeded", result: { ok: true, stdout: "legacy gateway" } });
 
     render(<NetworkPage />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Открыть" }));
+    await openHistory();
+    fireEvent.click(await screen.findByRole("button", { name: "Открыть задание" }));
     expect(await screen.findByText("legacy gateway")).toBeInTheDocument();
     expect(screen.queryByTestId("network-job-progress")).not.toBeInTheDocument();
   }, 15000);
 
-  it("requires confirmation for mutating actions and keeps a credential token out of listings and storage", async () => {
+  it("keeps a credential token out of listings and storage", async () => {
     const token = "credential-secret-token";
     api.createCredential.mockResolvedValue({ credential: { id: "cred-1", name: "deploy-bot", nodes: [node.id], scopes: ["read"], disabled: false, created_at: "2026-09-11T10:00:00Z" }, token });
     render(<NetworkPage />);
 
     await waitForLoadedPage();
-    fireEvent.click(screen.getByRole("button", { name: /service\.restart/ }));
-    await waitFor(() => expect(screen.getByTestId("network-submit")).toHaveTextContent("Подтвердить и выполнить"));
-    fireEvent.click(screen.getByTestId("network-submit"));
-    expect(await screen.findByText("Подтвердить mutating action?")).toBeInTheDocument();
-    expect(api.submitJob).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Отмена" }));
-
     fireEvent.click(screen.getByTestId("network-create-credential"));
     fireEvent.change(await screen.findByPlaceholderText("например, deploy-bot"), { target: { value: "deploy-bot" } });
     fireEvent.click(screen.getByTestId("network-credential-submit"));
@@ -635,86 +461,62 @@ describe("NetworkPage", () => {
 
     render(<NetworkPage />);
     await waitForLoadedPage();
-    fireEvent.click(screen.getByRole("tab", { name: "Журнал" }));
+    fireEvent.click(screen.getByRole("button", { name: "История" }));
     const auditPanel = await screen.findByTestId("network-audit");
 
     await waitFor(() => expect(within(auditPanel).getByText("Команда завершена")).toBeInTheDocument());
     expect(api.fetchAudit).toHaveBeenCalledWith({ limit: 50 });
+    expect(within(auditPanel).getByText("Фильтры").closest("details")).not.toHaveAttribute("open");
+    expect(within(auditPanel).queryByText("Активность заданий")).not.toBeInTheDocument();
     expect(within(auditPanel).getByText("Alexey")).toBeInTheDocument();
-    expect(within(auditPanel).getByText("web:user-17")).toBeInTheDocument();
     expect(within(auditPanel).getByText(/root=\/srv\/velocity/)).toBeInTheDocument();
     expect(within(auditPanel).getByText(/executable=uptime/)).toBeInTheDocument();
     expect(within(auditPanel).getByText(/cwd=\/srv\/velocity/)).toBeInTheDocument();
-    expect(within(auditPanel).getByText(/job_id=job-1/)).toBeInTheDocument();
+    expect(within(auditPanel).queryByText(/job_id=job-1/)).not.toBeInTheDocument();
     expect(within(auditPanel).getByText(/phase=restart/)).toBeInTheDocument();
     expect(within(auditPanel).getByText(/status=waiting/)).toBeInTheDocument();
     expect(within(auditPanel).getByText(/target=proxyarc/)).toBeInTheDocument();
     expect(within(auditPanel).queryByText("must-not-render")).not.toBeInTheDocument();
 
-    fireEvent.click(within(auditPanel).getByRole("button", { name: "Открыть job" }));
+    fireEvent.click(within(auditPanel).getByRole("button", { name: "Открыть задание" }));
     await waitFor(() => expect(api.fetchJob).toHaveBeenCalledWith(job.id));
     expect(screen.getByText("up 1 day")).toBeInTheDocument();
+    const drawer = screen.getByRole("dialog");
+    expect(within(drawer).getByText("stdout")).toBeVisible();
+    expect(within(drawer).queryByText("stderr")).not.toBeInTheDocument();
+    expect(within(drawer).queryByText("Нет данных")).not.toBeInTheDocument();
   }, 15000);
 
-  it("loads exact activity metrics independently of the journal kind", async () => {
-    api.fetchActivity.mockResolvedValue({ ...activity, totals: { ...activity.totals, requests: 3 }, actions: [
-      { ...activity.actions[0], action: "exec.run", requests: 2 },
-      { ...activity.actions[0], action: "file.read", requests: 1 },
-    ] });
-
+  it("stops refreshing when history is collapsed and reloads it when reopened", async () => {
     render(<NetworkPage />);
-    await waitForLoadedPage();
-    fireEvent.click(screen.getByRole("tab", { name: "Журнал" }));
-
-    const activityPanel = await screen.findByTestId("network-audit-activity");
-    await waitFor(() => expect(api.fetchActivity).toHaveBeenCalledWith({ window: "24h" }));
-    expect(within(activityPanel).getByText("3", { selector: ".network-activity-metric strong" })).toBeInTheDocument();
-    expect(within(activityPanel).getByText("exec.run", { selector: ".network-audit-action-chart code" })).toBeInTheDocument();
-    expect(within(activityPanel).getByText("file.read", { selector: ".network-audit-action-chart code" })).toBeInTheDocument();
-  }, 15000);
-
-  it("keeps the newest doctor report when refresh responses finish out of order", async () => {
-    const first = deferred<NetworkDoctorReport>();
-    const second = deferred<NetworkDoctorReport>();
-    const olderReport = { ...doctorReport, gateway: { ...doctorReport.gateway, revision: "older-revision" } };
-    const newerReport = { ...doctorReport, gateway: { ...doctorReport.gateway, revision: "newer-revision" } };
-    api.fetchDoctor.mockReset()
-      .mockImplementationOnce(() => first.promise)
-      .mockImplementationOnce(() => second.promise);
-
-    render(<NetworkPage />);
-    await waitFor(() => expect(api.fetchDoctor).toHaveBeenCalledTimes(1));
-    fireEvent.click(screen.getByTestId("network-refresh"));
-    await waitFor(() => expect(api.fetchDoctor).toHaveBeenCalledTimes(2));
-
-    await act(async () => {
-      second.resolve(newerReport);
-      await second.promise;
-    });
-    expect(screen.getByText("newer-revision")).toBeInTheDocument();
-
-    await act(async () => {
-      first.resolve(olderReport);
-      await first.promise;
-    });
-    expect(screen.getByText("newer-revision")).toBeInTheDocument();
-    expect(screen.queryByText("older-revision")).not.toBeInTheDocument();
+    await openHistory();
+    expect(api.fetchAudit).toHaveBeenCalledTimes(1);
+    const toggle = screen.getByRole("button", { name: "История" });
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByTestId("network-audit")).not.toBeInTheDocument();
+    vi.useFakeTimers();
+    await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+    expect(api.fetchAudit).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+    await openHistory();
+    expect(api.fetchAudit).toHaveBeenCalledTimes(2);
   }, 15000);
 
   it("applies audit filters and walks to the next cursor page", async () => {
     api.fetchAudit.mockResolvedValue({ events: [], next_cursor: "cursor-2" });
     render(<NetworkPage />);
     await waitForLoadedPage();
-    fireEvent.click(screen.getByRole("tab", { name: "Журнал" }));
+    fireEvent.click(screen.getByRole("button", { name: "История" }));
     const auditPanel = await screen.findByTestId("network-audit");
     await waitFor(() => expect(api.fetchAudit).toHaveBeenCalledTimes(1));
 
-    fireEvent.change(within(auditPanel).getByPlaceholderText("Фильтр node_id"), { target: { value: node.id } });
-    fireEvent.change(within(auditPanel).getByPlaceholderText("Фильтр ID автора"), { target: { value: "web:user-17" } });
+    fireEvent.click(within(auditPanel).getByText("Фильтры"));
+    fireEvent.change(within(auditPanel).getByPlaceholderText("ID узла"), { target: { value: node.id } });
+    fireEvent.change(within(auditPanel).getByPlaceholderText("ID автора"), { target: { value: "web:user-17" } });
     fireEvent.click(within(auditPanel).getByRole("button", { name: "Применить" }));
     await waitFor(() => expect(api.fetchAudit).toHaveBeenCalledTimes(2));
     expect(api.fetchAudit.mock.calls[1][0]).toMatchObject({ node: node.id, actor: "web:user-17", limit: 50 });
-    expect(api.fetchActivity.mock.calls[1][0]).toEqual({ window: "24h", node: node.id, actor: "web:user-17" });
 
     fireEvent.click(within(auditPanel).getByRole("button", { name: "Следующая" }));
     await waitFor(() => expect(api.fetchAudit).toHaveBeenCalledTimes(3));
@@ -733,11 +535,12 @@ describe("NetworkPage", () => {
 
     render(<NetworkPage />);
     await waitForLoadedPage();
-    fireEvent.click(screen.getByRole("tab", { name: "Журнал" }));
+    fireEvent.click(screen.getByRole("button", { name: "История" }));
     const auditPanel = await screen.findByTestId("network-audit");
     await waitFor(() => expect(api.fetchAudit).toHaveBeenCalledTimes(1));
 
-    fireEvent.change(within(auditPanel).getByPlaceholderText("Фильтр ID автора"), { target: { value: "web:latest" } });
+    fireEvent.click(within(auditPanel).getByText("Фильтры"));
+    fireEvent.change(within(auditPanel).getByPlaceholderText("ID автора"), { target: { value: "web:latest" } });
     fireEvent.click(within(auditPanel).getByRole("button", { name: "Применить" }));
     await waitFor(() => expect(api.fetchAudit).toHaveBeenCalledTimes(2));
 
@@ -769,11 +572,11 @@ describe("NetworkPage", () => {
     api.fetchAudit.mockRejectedValue(new Error("503 Service Unavailable"));
     render(<NetworkPage />);
     await waitForLoadedPage();
-    fireEvent.click(screen.getByRole("tab", { name: "Журнал" }));
+    fireEvent.click(screen.getByRole("button", { name: "История" }));
     const auditPanel = await screen.findByTestId("network-audit");
 
-    await waitFor(() => expect(within(auditPanel).getByText("Не удалось загрузить журнал аудита.")).toBeInTheDocument());
-    expect(within(auditPanel).queryByText("Событий аудита нет")).not.toBeInTheDocument();
+    await waitFor(() => expect(within(auditPanel).getByText("Не удалось загрузить историю.")).toBeInTheDocument());
+    expect(within(auditPanel).queryByText("В истории пока нет событий")).not.toBeInTheDocument();
   }, 15000);
 });
 
@@ -798,4 +601,18 @@ function deferred<T>() {
     reject = rejectPromise;
   });
   return { promise, resolve, reject };
+}
+
+function mockJobEvents(...jobs: NetworkJob[]) {
+  api.fetchAudit.mockResolvedValue({ events: jobs.map((item) => ({
+    ...auditEvent("event-" + item.id, ""),
+    action: item.request.action,
+    job_id: item.id,
+  })) });
+}
+
+async function openHistory() {
+  fireEvent.click(screen.getByRole("button", { name: "История" }));
+  await screen.findByTestId("network-audit");
+  await act(async () => {});
 }

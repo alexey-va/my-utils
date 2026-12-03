@@ -41,6 +41,8 @@ type ActiveDrag =
   | { type: "peer"; peerId: string }
   | null;
 
+type RenderPeer = (peer: WireGuardPeer, dragHandle: ReactNode) => ReactNode;
+
 const animateLayoutChanges: AnimateLayoutChanges = (args) => defaultAnimateLayoutChanges({
   ...args,
   wasDragging: true,
@@ -67,7 +69,7 @@ function SortablePeer({
 }: {
   peer: WireGuardPeer;
   disabled: boolean;
-  renderContent: (peer: WireGuardPeer) => ReactNode;
+  renderContent: RenderPeer;
 }) {
   const {
     attributes,
@@ -83,6 +85,19 @@ function SortablePeer({
     animateLayoutChanges,
     transition: SORT_TRANSITION,
   });
+  const dragHandle = (
+    <button
+      type="button"
+      className="wireguard-peer__drag"
+      disabled={disabled}
+      aria-label={`Изменить порядок ${peer.name}`}
+      title="Перетащить или нажать пробел и использовать стрелки"
+      {...attributes}
+      {...listeners}
+    >
+      <HolderOutlined aria-hidden="true" />
+    </button>
+  );
   return (
     <article
       ref={setNodeRef}
@@ -95,18 +110,7 @@ function SortablePeer({
           .join(", "),
       }}
     >
-      <button
-        type="button"
-        className="wireguard-peer__drag"
-        disabled={disabled}
-        aria-label={`Изменить порядок ${peer.name}`}
-        title="Перетащить или нажать пробел и использовать стрелки"
-        {...attributes}
-        {...listeners}
-      >
-        <HolderOutlined aria-hidden="true" />
-      </button>
-      {renderContent(peer)}
+      {renderContent(peer, dragHandle)}
     </article>
   );
 }
@@ -130,7 +134,7 @@ function SortableCategory({
   onToggle: () => void;
   onRename: () => void;
   onDelete: () => void;
-  renderPeer: (peer: WireGuardPeer) => ReactNode;
+  renderPeer: RenderPeer;
 }) {
   const {
     attributes,
@@ -254,15 +258,13 @@ export default function WireGuardPeerOrganizer({
   onAddCategory: () => void;
   onRenameCategory: (category: WireGuardPeerCategory) => void;
   onDeleteCategory: (category: WireGuardPeerCategory) => void;
-  renderPeer: (peer: WireGuardPeer) => ReactNode;
+  renderPeer: RenderPeer;
   addDevice: ReactNode;
 }) {
   const [localCategories, setLocalCategories] = useState(categories);
   const [localPeers, setLocalPeers] = useState(peers);
   const [activeDrag, setActiveDrag] = useState<ActiveDrag>(null);
-  const [openCategories, setOpenCategories] = useState<Set<string>>(
-    () => new Set(categories.map((category) => category.id)),
-  );
+  const [closedCategories, setClosedCategories] = useState<Set<string>>(() => new Set());
   const initialCategories = useRef(categories);
   const initialPeers = useRef(peers);
   const sensors = useSensors(
@@ -272,11 +274,6 @@ export default function WireGuardPeerOrganizer({
 
   useEffect(() => {
     if (!activeDrag) setLocalCategories(categories);
-    setOpenCategories((current) => {
-      const next = new Set(current);
-      categories.forEach((category) => next.add(category.id));
-      return next;
-    });
   }, [activeDrag, categories]);
 
   useEffect(() => {
@@ -311,7 +308,12 @@ export default function WireGuardPeerOrganizer({
           category.name === localPeers.find((peer) => peer.id === target.peerId)?.category
         ))?.id;
       if (targetCategoryId) {
-        setOpenCategories((current) => new Set(current).add(targetCategoryId));
+        setClosedCategories((current) => {
+          if (!current.has(targetCategoryId)) return current;
+          const next = new Set(current);
+          next.delete(targetCategoryId);
+          return next;
+        });
       }
       return;
     }
@@ -399,10 +401,10 @@ export default function WireGuardPeerOrganizer({
               key={category.id}
               category={category}
               peers={peersByCategory.get(category.name) ?? []}
-              open={openCategories.has(category.id)}
+              open={!closedCategories.has(category.id)}
               disabled={categoryOrderPending || Boolean(activeDrag?.type === "peer")}
               peerOrderPending={peerOrderPending || Boolean(activeDrag?.type === "category")}
-              onToggle={() => setOpenCategories((current) => {
+              onToggle={() => setClosedCategories((current) => {
                 const next = new Set(current);
                 if (next.has(category.id)) next.delete(category.id);
                 else next.add(category.id);
@@ -417,8 +419,7 @@ export default function WireGuardPeerOrganizer({
         <DragOverlay adjustScale={false} dropAnimation={SORT_TRANSITION}>
           {overlayPeer ? (
             <article className="wireguard-peer wireguard-peer--overlay" aria-hidden="true">
-              <span className="wireguard-peer__drag"><HolderOutlined /></span>
-              {renderPeer(overlayPeer)}
+              {renderPeer(overlayPeer, <span className="wireguard-peer__drag"><HolderOutlined /></span>)}
             </article>
           ) : overlayCategory ? (
             <div className="wireguard-peer-group__overlay" aria-hidden="true">

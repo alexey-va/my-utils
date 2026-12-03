@@ -13,7 +13,7 @@ Internal utilities SPA for workouts and operational tools. Built with [Refine](h
 | Properties | `/properties` | Administrator | Runtime application settings. |
 | Agents | `/agents` | Administrator | Isolated Workout AI sandbox chats, tool calls, and agent memory. |
 | VPN | `/wireguard` | Administrator | WireGuard and AmneziaWG profiles, handshakes, and traffic. |
-| Server Gateway | `/network` | Administrator | RCNet node operations, job queue, credentials, enrollment, and audit journal. |
+| RCNet | `/network` | Administrator | Node availability, agent access and enrollment. Expand History to review events and job results. |
 | Grafana | `/observability` | Administrator | Same-origin Grafana and Loki logs. |
 | Temporal | `/workflows` | Administrator | Embedded Temporal UI. |
 | Admin panel | `/admin` | Administrator | User and service administration. |

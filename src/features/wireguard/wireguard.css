@@ -180,8 +180,9 @@
 .wireguard-health-history__strips { display: grid; gap: 7px; padding: 2px 0 10px; }
 .wireguard-health-history__strip-row { display: grid; grid-template-columns: 70px minmax(0, 1fr); align-items: center; gap: 12px; }
 .wireguard-health-history__strip-row > span { color: var(--linear-ink-muted); font-size: 10px; }
-.wireguard-health-history__strip { display: flex; min-width: 0; height: 7px; gap: 2px; }
-.wireguard-health-history__bucket { min-width: 1px; flex: 1 1 0; border-radius: 2px; background: var(--linear-green); }
+.wireguard-health-history__strip { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); height: 7px; }
+.wireguard-health-history__bucket { border-radius: 2px; background: var(--linear-green); }
+.wireguard-health-history__bucket:not(:last-child) { margin-inline-end: min(2px, 25%); }
 .wireguard-health-history__bucket--degraded { background: var(--linear-yellow); }
 .wireguard-health-history__bucket--down { background: var(--linear-red); }
 .wireguard-health-history__event { margin: 4px 0 0 82px; color: var(--linear-yellow); font-size: 10px; }
@@ -616,6 +617,9 @@
   font-size: 13px;
 }
 
+.wireguard-metrics-drawer .ant-drawer-header-title { min-width: 0; }
+.wireguard-metrics-drawer .ant-drawer-title { min-width: 0; overflow-wrap: anywhere; }
+
 .wireguard-metrics-summary {
   display: flex;
   gap: 30px;
@@ -772,18 +776,12 @@
   .wireguard-exits__controls { width: 100%; align-items: flex-start; }
   .wireguard-exits__controls .ant-segmented { width: 100%; }
   .wireguard-health-history__summary { justify-content: flex-start; }
-  .wireguard-exit__header { align-items: flex-start; flex-direction: column; gap: 8px; }
   .wireguard-status-strip { gap: 8px 16px; }
   .wireguard-quality-strip { display: grid; gap: 8px; }
   .wireguard-updated { width: 100%; margin-left: 0; }
   .wireguard-traffic-overview { align-items: stretch; flex-direction: column; padding: 16px 0; }
   .wireguard-traffic-overview__values { justify-content: space-between; gap: 12px; }
   .wireguard-traffic-overview .ant-segmented { width: 100%; }
-  .wireguard-peer { grid-template-columns: 28px minmax(0, 1fr) auto; }
-  .wireguard-peer > .wireguard-status { grid-column: 2 / -1; grid-row: 2; }
-  .wireguard-peer__traffic { grid-column: 1 / -1; grid-row: 3; }
-  .wireguard-peer__preview-wrap { grid-column: 1 / -1; grid-row: 4; width: 100%; }
-  .wireguard-peer__actions { grid-column: 3; grid-row: 1; }
   .wireguard-infrastructure dl > div { grid-template-columns: 1fr; gap: 3px; }
   .wireguard-metrics-summary { gap: 18px; }
   .wireguard-chart__zoom-toolbar { align-items: flex-start; flex-direction: column; }
@@ -791,6 +789,55 @@
   .wireguard-chart__time-range { padding-left: 8px; }
   .wireguard-credentials { grid-template-columns: 1fr; }
   .wireguard-credentials__qr { width: min(100%, 220px); box-sizing: border-box; justify-self: center; }
+}
+
+@media (max-width: 575px) {
+  .wireguard-exit,
+  .wireguard-exit + .wireguard-exit,
+  .wireguard-peer { display: block; min-height: 0; padding: 0; }
+
+  .wireguard-disclosure > summary {
+    display: grid;
+    min-height: 50px;
+    grid-template-columns: minmax(0, 1fr) auto 12px;
+    align-items: center;
+    gap: 9px;
+    padding: 8px 0;
+    box-sizing: border-box;
+    cursor: pointer;
+    list-style: none;
+  }
+  .wireguard-disclosure > summary::-webkit-details-marker { display: none; }
+  .wireguard-disclosure > summary:focus-visible { outline: 2px solid var(--linear-primary); outline-offset: -2px; }
+  .wireguard-disclosure > summary strong {
+    overflow: hidden;
+    color: var(--linear-ink);
+    font-size: 14px;
+    font-weight: 560;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .wireguard-disclosure[open] > summary strong { white-space: normal; overflow-wrap: anywhere; }
+  .wireguard-disclosure > summary .wireguard-status { gap: 5px; color: var(--linear-ink-muted); font-size: 11px; }
+  .wireguard-disclosure > summary .wireguard-status i { width: 6px; height: 6px; box-shadow: none; }
+  .wireguard-disclosure > summary .anticon { color: var(--linear-ink-muted); font-size: 10px; }
+  .wireguard-disclosure[open] > summary .anticon { transform: rotate(90deg); }
+  .wireguard-disclosure__body { padding-bottom: 16px; }
+  .wireguard-exit__health { padding: 0 0 12px; }
+  .wireguard-peer .wireguard-disclosure__body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 44px 44px;
+    align-items: center;
+    gap: 8px 4px;
+  }
+  .wireguard-peer__identity { grid-column: 1; grid-row: 1; }
+  .wireguard-peer__identity small { color: var(--linear-ink-muted); font-size: 11px; }
+  .wireguard-peer__drag { grid-column: 2; grid-row: 1; width: 44px; height: 44px; }
+  .wireguard-peer__actions { grid-column: 3; grid-row: 1; }
+  .wireguard-peer__actions .ant-btn-icon-only { width: 44px; height: 44px; }
+  .wireguard-peer__traffic { grid-column: 1 / -1; grid-row: 2; }
+  .wireguard-peer__preview-wrap { grid-column: 1 / -1; grid-row: 3; width: 100%; }
+  .wireguard-peer-list__toolbar small { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,11 +1,11 @@
 import type { ResourceProps } from "@refinedev/core";
-import { appFeatures } from "./features";
+import { featureCatalog } from "./featureCatalog";
 
 /** Refine menu resources — derived from the feature registry. */
-export const appResources: ResourceProps[] = appFeatures.map(
-  ({ id, path, label, icon, requiresAuth, requiresAdmin }) => ({
+export const appResources: ResourceProps[] = featureCatalog.map(
+  ({ id, path, label, icon, hideFromMenu, requiresAuth, requiresAdmin }) => ({
     name: id,
     list: path,
-    meta: { label, icon, requiresAuth, requiresAdmin },
+    meta: { label, icon, hide: hideFromMenu, requiresAuth, requiresAdmin },
   }),
 );

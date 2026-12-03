@@ -25,7 +25,7 @@ afterEach(() => {
 });
 
 describe("App authentication", () => {
-  it("renders the complete administrator menu on the first authenticated paint", () => {
+  it("renders only the visible administrator menu items on the first authenticated paint", () => {
     storeSession(admin, "signed-token");
     window.history.replaceState({}, "", "/wireguard");
     vi.spyOn(apiClient, "get").mockResolvedValue([]);
@@ -33,7 +33,8 @@ describe("App authentication", () => {
     render(<App />);
 
     expect(screen.getByRole("menuitem", { name: /VPN/ })).toBeInTheDocument();
-    expect(screen.getByRole("menuitem", { name: /Server Gateway/ })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /Agents|Temporal|Admin panel/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: /RCNet/ })).toBeInTheDocument();
   });
 
   it("shows the direct sign-in form while recovery is pending and returns a restored session to its tab", async () => {

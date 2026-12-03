@@ -2833,7 +2833,7 @@ textarea.generator-output {
 }
 
 /* ═══════════════════════════════════════════════════════════════
-   Grafana tab — dashboard list + iframe
+   Embedded dashboards
    ═══════════════════════════════════════════════════════════════ */
 .ant-layout.ant-layout-has-sider > .ant-layout > .ant-layout-content:has(.grafana-page),
 .ant-layout.ant-layout-has-sider > .ant-layout > .ant-layout-content:has(.temporal-page) {
@@ -2865,17 +2865,6 @@ textarea.generator-output {
   background: var(--linear-canvas);
 }
 
-.grafana-page__chrome {
-  flex: 0 0 44px;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 0 12px;
-  background: var(--linear-surface-1);
-  border-bottom: 1px solid var(--border-subtle);
-}
-
-.grafana-page__exit,
 .temporal-page__exit {
   display: inline-flex;
   align-items: center;
@@ -2895,14 +2884,12 @@ textarea.generator-output {
   transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 
-.grafana-page__exit:hover,
 .temporal-page__exit:hover {
   color: var(--linear-ink);
   background: var(--linear-surface-2);
   border-color: var(--linear-hairline-strong);
 }
 
-.grafana-page__exit:focus-visible,
 .temporal-page__exit:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--linear-primary-focus) 50%, transparent);
   outline-offset: 2px;

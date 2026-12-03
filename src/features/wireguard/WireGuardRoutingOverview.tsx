@@ -1,4 +1,5 @@
 import { Segmented } from "antd";
+import WireGuardDisclosure from "./WireGuardDisclosure";
 import type {
   WireGuardExitHealth,
   WireGuardExitId,
@@ -8,6 +9,7 @@ import type {
 
 type Props = {
   health: WireGuardExitHealth | null;
+  compact: boolean;
   now: number;
   preference: WireGuardExitPreference;
   pending: boolean;
@@ -55,29 +57,23 @@ function exitState(exit: WireGuardExitProbeHealth): string {
 function ExitColumn({
   exitId,
   health,
+  compact,
 }: {
   exitId: WireGuardExitId;
   health: WireGuardExitHealth;
+  compact: boolean;
 }) {
   const exit = health.exits[exitId];
   const active = health.activeExit === exitId;
   const observedMismatch = exit.observedEgressIp !== null && exit.observedEgressIp !== exit.expectedEgressIp;
-  return (
-    <article className={`wireguard-exit wireguard-exit--${exit.healthy ? "healthy" : "down"}`}>
-      <header className="wireguard-exit__header">
-        <div>
-          <h3>{exitNames[exitId]}</h3>
-          <code>{exit.interface}</code>
-        </div>
-        <span className={active ? "wireguard-exit__role wireguard-exit__role--active" : "wireguard-exit__role"}>
-          {active ? "Активен" : "Готов к переключению"}
-        </span>
-      </header>
+  const diagnostics = (
+    <>
       <div className="wireguard-exit__health">
         <span><i aria-hidden="true" />{exitState(exit)}</span>
         <small>{probeSeries(health, exitId)}</small>
       </div>
       <dl>
+        {compact && <div><dt>Интерфейс</dt><dd><code>{exit.interface}</code></dd></div>}
         <div>
           <dt>Публичный IP</dt>
           <dd className={observedMismatch ? "wireguard-exit__mismatch" : undefined}>
@@ -87,12 +83,39 @@ function ExitColumn({
         <div><dt>Handshake</dt><dd>{handshakeLabel(exit)}</dd></div>
         <div><dt>Задержка</dt><dd>{exit.latencyMs === null ? "—" : `${exit.latencyMs.toFixed(1)} мс`}</dd></div>
       </dl>
+    </>
+  );
+  return (
+    <article className={`wireguard-exit wireguard-exit--${exit.healthy ? "healthy" : "down"}`}>
+      {compact ? (
+        <WireGuardDisclosure
+          name={exitNames[exitId]}
+          status={exit.healthy ? (active ? "Активен" : "Доступен") : "Недоступен"}
+          tone={exit.healthy ? "online" : "error"}
+        >
+          {diagnostics}
+        </WireGuardDisclosure>
+      ) : (
+        <>
+          <header className="wireguard-exit__header">
+            <div>
+              <h3>{exitNames[exitId]}</h3>
+              <code>{exit.interface}</code>
+            </div>
+            <span className={active ? "wireguard-exit__role wireguard-exit__role--active" : "wireguard-exit__role"}>
+              {active ? "Активен" : "Готов к переключению"}
+            </span>
+          </header>
+          {diagnostics}
+        </>
+      )}
     </article>
   );
 }
 
 export default function WireGuardRoutingOverview({
   health,
+  compact,
   now,
   preference,
   pending,
@@ -122,8 +145,8 @@ export default function WireGuardRoutingOverview({
       </header>
       {health ? (
         <div className="wireguard-exits__grid">
-          <ExitColumn exitId="primary" health={health} />
-          <ExitColumn exitId="secondary" health={health} />
+          <ExitColumn exitId="primary" health={health} compact={compact} />
+          <ExitColumn exitId="secondary" health={health} compact={compact} />
         </div>
       ) : (
         <p className="wireguard-exits__empty">Агент ещё не передал состояние основного и резервного exit.</p>

@@ -1,16 +1,10 @@
 import {
-  CheckCircleOutlined,
-  CloudServerOutlined,
-  CodeOutlined,
   DeleteOutlined,
-  ExclamationCircleOutlined,
+  RightOutlined,
   KeyOutlined,
-  LockOutlined,
   ReloadOutlined,
-  SendOutlined,
   StopOutlined,
   SyncOutlined,
-  UnlockOutlined,
 } from "@ant-design/icons";
 import {
   Alert,
@@ -25,12 +19,11 @@ import {
   Select,
   Space,
   Spin,
-  Tabs,
   Tag,
   Typography,
   message,
 } from "antd";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import PageLayout from "../../shared/components/PageLayout";
 import AppPanel from "../../shared/components/AppPanel";
 import CopyButton from "../../shared/components/CopyButton";
@@ -39,13 +32,10 @@ import {
   cancelNetworkJob,
   createNetworkCredential,
   enrollNetworkNode,
-  fetchNetworkActions,
   fetchNetworkAudit,
-  fetchNetworkActivity,
   fetchNetworkCredentials,
   fetchNetworkDoctor,
   fetchNetworkJob,
-  fetchNetworkJobs,
   fetchNetworkNodes,
   revokeNetworkCredential,
   setNetworkNodeDisabled,
@@ -54,30 +44,22 @@ import {
 import type {
   CreateCredentialRequest,
   EnrollmentToken,
-  NetworkAction,
   NetworkAuditEvent,
   NetworkAuditQuery,
-  NetworkActivity,
-  NetworkActivityQuery,
-  NetworkActivityWindow,
-  NetworkDoctorReport,
+  NetworkDoctorNode,
   NetworkJob,
   NetworkJobProgress,
   NetworkNode,
   NetworkPrincipal,
   NetworkWorkflowFileEvidence,
   NetworkWorkflowResultData,
-  SubmitNetworkJobRequest,
 } from "./types";
-import { nodeStatus } from "./utils";
-import NetworkAuditActivity from "./NetworkAuditActivity";
-import NetworkDoctor from "./NetworkDoctor";
+import NetworkNodes, { DisabledNodes } from "./NetworkNodes";
 import "./network.css";
 
 const JOB_POLL_MS = 5_000;
 const NODE_POLL_MS = 30_000;
 const DEFAULT_TIMEOUT = 60;
-const MAX_TIMEOUT = 1_800;
 const AUDIT_LIMIT = 50;
 const MAX_JOB_TIMELINE_EVENTS = 50;
 const WORKFLOW_OPERATION_ACTIONS = new Set(["workflow.plan", "workflow.deploy", "workflow.restart"]);
@@ -92,25 +74,6 @@ const SCOPE_LABELS: Record<string, string> = {
   admin: "admin — управление доступами",
 };
 
-const ACTION_SAMPLES: Record<string, Record<string, unknown>> = {
-  "system.info": {},
-  "process.list": {},
-  "file.list": { root: "srv", path: "." },
-  "file.read": { root: "srv", path: "path/to/file", max_bytes: 8192 },
-  "file.hash": { root: "srv", path: "path/to/file" },
-  "file.write": { root: "srv", path: "path/to/file", expected_sha256: "<sha256>", content: "", dry_run: true },
-  "file.rollback": { job_id: "<job-id>" },
-  "log.tail": { root: "srv", path: "logs/service.log", max_bytes: 8192 },
-  "exec.run": { argv: ["uptime"], root: "srv" },
-  "runtime.status": { runtime: "velocity" },
-  "runtime.console": { runtime: "velocity", command: "say gateway check" },
-  "service.status": { name: "proxyarc" },
-  "service.restart": { name: "proxyarc" },
-  "container.list": {},
-  "container.logs": { name: "proxyarc", tail: 100 },
-  "container.restart": { name: "proxyarc" },
-};
-
 const stateLabels: Record<NetworkJob["state"], string> = {
   queued: "В очереди",
   dispatched: "Отправлена",
@@ -121,24 +84,24 @@ const stateLabels: Record<NetworkJob["state"], string> = {
   unknown: "Неизвестно",
 };
 
-const AUDIT_KIND_OPTIONS = [
-  "job.queued",
-  "job.dispatched",
-  "job.running",
-  "job.progress",
-  "job.succeeded",
-  "job.failed",
-  "job.cancel_requested",
-  "job.cancelled",
-  "job.unknown",
-  "job.rejected",
-  "credential.created",
-  "credential.revoked",
-  "enrollment.created",
-  "node.enrolled",
-  "node.enabled",
-  "node.disabled",
-];
+const auditKindLabels: Record<string, string> = {
+  "job.queued": "Задание в очереди",
+  "job.dispatched": "Задание отправлено",
+  "job.running": "Задание запущено",
+  "job.progress": "Ход задания",
+  "job.succeeded": "Задание выполнено",
+  "job.failed": "Ошибка задания",
+  "job.cancel_requested": "Запрошена отмена задания",
+  "job.cancelled": "Задание отменено",
+  "job.unknown": "Результат задания неизвестен",
+  "job.rejected": "Задание отклонено",
+  "credential.created": "Выдан доступ",
+  "credential.revoked": "Отозван доступ",
+  "enrollment.created": "Выпущен токен подключения",
+  "node.enrolled": "Подключён узел",
+  "node.enabled": "Узел включён",
+  "node.disabled": "Узел отключён",
+};
 const AUDIT_PARAMETER_KEYS = new Set([
   "root",
   "path",
@@ -146,8 +109,6 @@ const AUDIT_PARAMETER_KEYS = new Set([
   "name",
   "executable",
   "cwd",
-  "job_id",
-  "credential_id",
   "scopes",
   "nodes",
   "phase",
@@ -174,21 +135,8 @@ function auditQuery(filters: AuditFilters, before?: string): NetworkAuditQuery {
   return query;
 }
 
-function networkActivityQuery(filters: AuditFilters, window: NetworkActivityWindow): NetworkActivityQuery {
-  const query: NetworkActivityQuery = { window };
-  if (filters.node.trim()) query.node = filters.node.trim();
-  if (filters.action.trim()) query.action = filters.action.trim();
-  if (filters.actor.trim()) query.actor = filters.actor.trim();
-  return query;
-}
-
 function auditActorLabel(event: NetworkAuditEvent): string {
-  return event.actor?.name?.trim() || event.actor?.id || "Неизвестный actor";
-}
-
-function auditStateLabel(state?: string): string | null {
-  if (!state) return null;
-  return stateLabels[state as NetworkJob["state"]] ?? state;
+  return event.actor?.name?.trim() || "Неизвестный автор";
 }
 
 function safeAuditParameters(event: NetworkAuditEvent): Array<[string, string]> {
@@ -211,18 +159,6 @@ function createIdempotencyKey(): string {
   return `${hex.slice(0, 4).join("")}-${hex.slice(4, 6).join("")}-${hex.slice(6, 8).join("")}-${hex.slice(8, 10).join("")}-${hex.slice(10).join("")}`;
 }
 
-function statusLabel(status: ReturnType<typeof nodeStatus>): string {
-  if (status === "online") return "Онлайн";
-  if (status === "disabled") return "Отключён";
-  return "Офлайн";
-}
-
-function statusColor(status: ReturnType<typeof nodeStatus>): string {
-  if (status === "online") return "success";
-  if (status === "disabled") return "default";
-  return "error";
-}
-
 function formatTime(value: string | null | undefined): string {
   if (!value) return "—";
   const date = new Date(value);
@@ -234,20 +170,10 @@ function formatTime(value: string | null | undefined): string {
   });
 }
 
-function relativeTime(value: string | null, now = Date.now()): string {
-  if (!value) return "нет heartbeat";
-  const seconds = Math.max(0, Math.round((now - new Date(value).getTime()) / 1000));
-  if (seconds < 10) return "только что";
-  if (seconds < 60) return `${seconds} сек. назад`;
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes} мин. назад`;
-  return `${Math.floor(minutes / 60)} ч. назад`;
-}
-
 function errorMessage(error: unknown, fallback: string): string {
   if (!(error instanceof ApiError)) return fallback;
-  if (error.status === 503) return "Server Gateway не настроен или временно недоступен (503). Проверьте сервис gateway.";
-  if (error.status === 401 || error.status === 403) return "Сессия администратора истекла или не имеет доступа к Server Gateway.";
+  if (error.status === 503) return "RCNet временно недоступен. Попробуйте ещё раз.";
+  if (error.status === 401 || error.status === 403) return "Требуется действующая сессия администратора RCNet.";
   if (error.body) {
     try {
       const payload = JSON.parse(error.body) as { error?: unknown; message?: unknown };
@@ -258,45 +184,6 @@ function errorMessage(error: unknown, fallback: string): string {
     }
   }
   return error.displayMessage() || fallback;
-}
-
-function actionSample(action: NetworkAction, node?: NetworkNode | null): Record<string, unknown> {
-  const root = node?.roots?.[0];
-  const runtime = node?.runtimes?.[0];
-  const catalogSample = ACTION_SAMPLES[action.name];
-  if (catalogSample) {
-    const sample = { ...catalogSample };
-    if ("root" in sample) {
-      if (root) sample.root = root;
-      else delete sample.root;
-    }
-    if ("runtime" in sample) {
-      if (runtime) sample.runtime = runtime;
-      else delete sample.runtime;
-    }
-    return sample;
-  }
-  if (action.name.startsWith("file.")) return root ? { root, path: "path/to/file" } : { path: "path/to/file" };
-  if (action.name.startsWith("service.")) return { name: "proxyarc" };
-  if (action.name.startsWith("container.")) return { name: "proxyarc" };
-  if (action.name.startsWith("runtime.")) return runtime ? { runtime } : {};
-  return {};
-}
-
-function defaultTimeoutForAction(actionName: string | null | undefined): number {
-  return actionName?.startsWith("workflow.") || actionName === "file.import" || actionName === "file.export"
-    ? MAX_TIMEOUT
-    : DEFAULT_TIMEOUT;
-}
-
-function normalizeNode(node: NetworkNode): NetworkNode {
-  return {
-    ...node,
-    roots: node.roots ?? [],
-    runtimes: node.runtimes ?? [],
-    actions: node.actions ?? [],
-    labels: node.labels ?? {},
-  };
 }
 
 function isValidNodeId(value: string): boolean {
@@ -379,25 +266,6 @@ function workflowFileMismatch(file: NetworkWorkflowFileEvidence): boolean {
     || Boolean(expected && actual && expected.toLowerCase() !== actual.toLowerCase());
 }
 
-function updateJobSummary(summary: NetworkJob, detail: NetworkJob): NetworkJob {
-  const updated: NetworkJob = {
-    ...summary,
-    principal: detail.principal,
-    state: detail.state,
-    started_at: detail.started_at,
-    completed_at: detail.completed_at,
-    cancel_requested: detail.cancel_requested,
-    archived: detail.archived,
-  };
-  if ("progress" in detail) updated.progress = detail.progress;
-  return updated;
-}
-
-function progressMarker(progress?: NetworkJobProgress | null): string {
-  if (!progress) return "";
-  return [progress.sequence, progress.at, progress.phase, progress.status, progress.target, progress.message].join("\u0000");
-}
-
 function progressText(value: unknown, fallback: string): string {
   return typeof value === "string" && value.trim() ? value.trim() : fallback;
 }
@@ -475,14 +343,9 @@ function JobProgressPanel({ job }: { job: NetworkJob }) {
   );
 }
 
-function NodeStatusTag({ node, now }: { node: NetworkNode; now: number }) {
-  const status = nodeStatus(node, now);
-  return <Tag color={statusColor(status)}>{statusLabel(status)}</Tag>;
-}
-
 function JobStateTag({ state, workflowAction = false }: { state: NetworkJob["state"]; workflowAction?: boolean }) {
   const color = state === "succeeded" && workflowAction ? "default" : state === "succeeded" ? "success" : state === "failed" ? "error" : state === "cancelled" ? "default" : state === "running" ? "processing" : "warning";
-  const label = state === "succeeded" && workflowAction ? "Job завершён" : stateLabels[state];
+  const label = state === "succeeded" && workflowAction ? "Задание завершено" : stateLabels[state];
   return <Tag color={color}>{label}</Tag>;
 }
 
@@ -536,23 +399,12 @@ function workflowCollectionSummary(value: unknown, fallback = "нет данны
 function WorkflowFileEvidence({ file }: { file: NetworkWorkflowFileEvidence }) {
   const mismatch = workflowFileMismatch(file);
   const status = file.status?.trim() || "unknown";
-  const expected = file.expected_sha256?.trim();
-  const actual = file.actual_sha256?.trim();
   return (
     <li className={mismatch ? "network-workflow-evidence__file network-workflow-evidence__file--mismatch" : "network-workflow-evidence__file"}>
       <div className="network-workflow-evidence__file-heading">
         <span><strong>{file.runtime || "runtime"}</strong> · <code>{file.path || "путь неизвестен"}</code></span>
-        <Tag color={mismatch ? "error" : status === "matches" ? "success" : "warning"}>{mismatch ? "Хэш не совпадает" : workflowStatusLabel(status, WORKFLOW_FILE_STATUS_LABELS)}</Tag>
+        <Tag color={mismatch ? "error" : status === "matches" ? "success" : "warning"}>{mismatch && (status === "matches" || status === "unknown") ? "Содержимое отличается" : workflowStatusLabel(status, WORKFLOW_FILE_STATUS_LABELS)}</Tag>
       </div>
-      {expected || actual ? (
-        <details>
-          <summary>Сверить SHA-256</summary>
-          <div className="network-workflow-evidence__hashes">
-            <span>Ожидался <code>{expected || "—"}</code></span>
-            <span>Получен <code>{actual || "—"}</code></span>
-          </div>
-        </details>
-      ) : null}
     </li>
   );
 }
@@ -584,10 +436,7 @@ function WorkflowEvidencePanel({
   return (
     <section className="network-workflow-evidence" data-testid="network-workflow-evidence">
       <div className="network-workflow-evidence__heading">
-        <div>
-          <span className="network-eyebrow">Операция</span>
-          <div className="network-workflow-evidence__operation"><code>{operationID}</code><CopyButton value={operationID} /></div>
-        </div>
+        <strong>Результат операции</strong>
         {canReconcile ? <Button icon={<SyncOutlined />} onClick={onReconcile} loading={reconciling} disabled={reconciling}>
           Сверить результат
         </Button> : null}
@@ -608,12 +457,12 @@ function WorkflowEvidencePanel({
         <Alert
           type="warning"
           showIcon
-          message="Job завершён, но это не подтверждает доставку или активацию"
-          description={data ? "Смотрите статусы и файловые хэши выше; при неопределённости запустите сверку результата." : "Подтверждающее readback-данные отсутствуют; запустите сверку результата."}
+          message="Задание завершено, но это не подтверждает доставку или активацию"
+          description={data ? "Проверьте статусы доставки, активации и файлов." : "Данные о доставке и активации отсутствуют."}
           data-testid="network-workflow-unconfirmed"
         />
       ) : null}
-      {hasMismatch ? <Alert type="error" showIcon message="Есть несовпадения файловых хэшей" /> : null}
+      {hasMismatch ? <Alert type="error" showIcon message="Содержимое части файлов не удалось подтвердить" /> : null}
       {files.length ? (
         <div className="network-workflow-evidence__section">
           <div className="network-workflow-evidence__section-heading"><strong>Файлы</strong><span>{files.length}</span></div>
@@ -632,7 +481,6 @@ function WorkflowEvidencePanel({
               <span>Артефакты: <strong>{workflowCollectionSummary(record.artifacts)}</strong></span>
               <span>Цели: <strong>{workflowCollectionSummary(record.targets)}</strong></span>
               <span>Общий countdown: <strong>{workflowCollectionSummary(record.shared_countdown)}</strong></span>
-              {typeof record.native_manifest_id === "string" && record.native_manifest_id ? <span>Manifest: <code>{record.native_manifest_id}</code></span> : null}
             </> : null}
           </div>
         </div>
@@ -649,6 +497,8 @@ function WorkflowEvidencePanel({
 }
 
 function JobResultDrawer({
+  open,
+  error,
   job,
   loading,
   onClose,
@@ -657,6 +507,8 @@ function JobResultDrawer({
   onReconcile,
   reconciling,
 }: {
+  open: boolean;
+  error: string | null;
   job: NetworkJob | null;
   loading: boolean;
   onClose: () => void;
@@ -668,17 +520,17 @@ function JobResultDrawer({
   const result = job?.result;
   return (
     <Drawer
-      open={Boolean(job)}
-      title={job ? `Результат · ${job.request.action}` : "Результат job"}
+      open={open}
+      title={job ? `Результат · ${job.request.action}` : "Результат задания"}
       onClose={onClose}
       width={760}
       className="network-result-drawer"
     >
-      {loading && !job ? <Spin /> : null}
+      {loading && !job ? <Spin aria-label="Загружаем задание" /> : null}
+      {error && <Alert type="warning" showIcon message={error} action={<Button onClick={onRefresh}>Повторить</Button>} />}
       {job ? (
         <div className="network-result">
           <div className="network-result__meta">
-            <span><strong>Job</strong> <code>{job.id}</code></span>
             <JobStateTag state={job.state} workflowAction={isWorkflowOperationAction(job.request.action) || job.request.action === WORKFLOW_RECONCILE_ACTION} />
             <span>создана {formatTime(job.created_at)}</span>
             <Button type="text" icon={<ReloadOutlined />} onClick={onRefresh}>Обновить</Button>
@@ -692,18 +544,17 @@ function JobResultDrawer({
           <JobProgressPanel job={job} />
           {job.archived ? <Alert type="info" showIcon message="Сохранены только сведения о задании; полный результат вышел за лимит истории." /> : <>
             {result?.error ? <Alert type="error" showIcon message={result.error} /> : null}
-            <ResultBlock title="stdout" value={result?.stdout} />
-            <ResultBlock title="stderr" value={result?.stderr} error />
-            <div className="network-result__exit">
-              <span>exit code</span>
-              <code>{result?.exit_code ?? "—"}</code>
-              {result?.truncated ? <Tag color="warning">Вывод обрезан</Tag> : null}
-            </div>
-            {result?.data !== undefined ? <ResultBlock title="data (JSON)" value={jsonText(result.data)} /> : null}
+            {result?.stdout?.trim() && <ResultBlock title="stdout" value={result.stdout} />}
+            {result?.stderr?.trim() && <ResultBlock title="stderr" value={result.stderr} error />}
+            {(result?.exit_code != null || result?.truncated) && <div className="network-result__exit">
+              {result.exit_code != null && <span>Код выхода <code>{result.exit_code}</code></span>}
+              {result.truncated && <Tag color="warning">Вывод обрезан</Tag>}
+            </div>}
+            {result?.data !== undefined && <details className="network-result__data"><summary>Исходные данные задания</summary><ResultBlock title="JSON" value={jsonText(result.data)} /></details>}
           </>}
           {job.state === "queued" || job.state === "dispatched" || job.state === "running" ? (
             <Button danger icon={<StopOutlined />} onClick={onCancel} loading={job.cancel_requested}>
-              Отменить job
+              Отменить задание
             </Button>
           ) : null}
         </div>
@@ -712,21 +563,17 @@ function JobResultDrawer({
   );
 }
 
-function ResultBlock({ title, value, error = false }: { title: string; value?: string; error?: boolean }) {
+function ResultBlock({ title, value, error = false }: { title: string; value: string; error?: boolean }) {
   return (
     <section className={error ? "network-result__block network-result__block--error" : "network-result__block"}>
-      <header><span>{title}</span>{value ? <CopyButton value={value} /> : null}</header>
-      <pre>{value || "Нет данных"}</pre>
+      <header><span>{title}</span><CopyButton value={value} /></header>
+      <pre>{value}</pre>
     </section>
   );
 }
 
 function AuditPanel({
   events,
-  activity,
-  activityLoading,
-  activityError,
-  activityWindow,
   filters,
   loading,
   error,
@@ -740,14 +587,9 @@ function AuditPanel({
   onPrevious,
   onNext,
   onAutoRefreshChange,
-  onActivityWindowChange,
   onOpenJob,
 }: {
   events: NetworkAuditEvent[];
-  activity: NetworkActivity | null;
-  activityLoading: boolean;
-  activityError: string | null;
-  activityWindow: NetworkActivityWindow;
   filters: AuditFilters;
   loading: boolean;
   error: string | null;
@@ -761,41 +603,41 @@ function AuditPanel({
   onPrevious: () => void;
   onNext: () => void;
   onAutoRefreshChange: (value: boolean) => void;
-  onActivityWindowChange: (value: NetworkActivityWindow) => void;
   onOpenJob: (jobID: string) => void;
 }) {
   return (
     <div className="network-audit" data-testid="network-audit">
-      <div className="network-audit__toolbar">
-        <Input placeholder="Фильтр node_id" value={filters.node} onChange={(event) => onFilterChange("node", event.target.value)} />
-        <Input placeholder="Фильтр action" value={filters.action} onChange={(event) => onFilterChange("action", event.target.value)} />
-        <Select
-          allowClear
-          placeholder="Все типы событий"
-          value={filters.kind || undefined}
-          options={AUDIT_KIND_OPTIONS.map((kind) => ({ value: kind, label: kind }))}
-          onChange={(value) => onFilterChange("kind", value ?? "")}
-        />
-        <Input placeholder="Фильтр ID автора" value={filters.actor} onChange={(event) => onFilterChange("actor", event.target.value)} />
-        <Space wrap>
-          <Button type="primary" onClick={onApply}>Применить</Button>
-          <Button onClick={onReset}>Сбросить</Button>
-        </Space>
-      </div>
-      <NetworkAuditActivity activity={activity} loading={activityLoading} error={activityError} window={activityWindow} onWindowChange={onActivityWindowChange} />
+      <details className="network-audit-filters">
+        <summary>Фильтры</summary>
+        <div className="network-audit__toolbar">
+          <Input placeholder="ID узла" value={filters.node} onChange={(event) => onFilterChange("node", event.target.value)} />
+          <Input placeholder="Действие" value={filters.action} onChange={(event) => onFilterChange("action", event.target.value)} />
+          <Select
+            allowClear
+            placeholder="Все типы событий"
+            value={filters.kind || undefined}
+            options={Object.entries(auditKindLabels).map(([value, label]) => ({ value, label }))}
+            onChange={(value) => onFilterChange("kind", value ?? "")}
+          />
+          <Input placeholder="ID автора" value={filters.actor} onChange={(event) => onFilterChange("actor", event.target.value)} />
+          <Space wrap>
+            <Button type="primary" onClick={onApply}>Применить</Button>
+            <Button onClick={onReset}>Сбросить</Button>
+          </Space>
+        </div>
+      </details>
       {error ? <Alert className="network-inline-alert" type="warning" showIcon message={error} /> : null}
-      {loading && events.length === 0 ? <div className="network-panel-loading"><Spin /></div> : events.length === 0 ? error ? null : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Событий аудита нет" /> : (
+      {loading && events.length === 0 ? <div className="network-panel-loading"><Spin /></div> : events.length === 0 ? error ? null : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="В истории пока нет событий" /> : (
         <List
           className="network-audit-list"
           dataSource={events}
           renderItem={(event) => {
-            const state = auditStateLabel(event.state);
             const parameters = safeAuditParameters(event);
             return (
-              <List.Item actions={event.job_id ? [<Button key="job" type="link" onClick={() => onOpenJob(event.job_id as string)}>Открыть job</Button>] : undefined}>
+              <List.Item actions={event.job_id ? [<Button key="job" type="link" onClick={() => onOpenJob(event.job_id as string)}>Открыть задание</Button>] : undefined}>
                 <List.Item.Meta
-                  title={<span className="network-audit-event__title"><code>{event.kind}</code>{state ? <Tag color={state === "Успешно" ? "success" : state === "Ошибка" ? "error" : "default"}>{state}</Tag> : null}</span>}
-                  description={<span>{formatTime(event.timestamp)} · <strong>{auditActorLabel(event)}</strong> · автор: <code>{event.actor?.id || "—"}</code> · источник: {event.actor?.source || "—"}</span>}
+                  title={<span className="network-audit-event__title">{auditKindLabels[event.kind] ?? "Событие RCNet"}</span>}
+                  description={<span>{formatTime(event.timestamp)} · <strong>{auditActorLabel(event)}</strong></span>}
                 />
                 <div className="network-audit-event__body">
                   <div className="network-audit-event__route">
@@ -806,7 +648,6 @@ function AuditPanel({
                   {event.message ? <div className="network-audit-event__message">{event.message}</div> : null}
                   {event.actor?.credential_name ? <div className="network-audit-event__meta">credential: {event.actor.credential_name}</div> : null}
                   {parameters.length ? <div className="network-audit-event__parameters"><span>Параметры</span>{parameters.map(([key, value]) => <code key={key}>{key}={value}</code>)}</div> : null}
-                  <div className="network-audit-event__id">{event.id}</div>
                 </div>
               </List.Item>
             );
@@ -814,10 +655,10 @@ function AuditPanel({
         />
       )}
       <div className="network-audit__footer">
-        <Space>
+        {(hasPrevious || hasNext) && <Space>
           <Button onClick={onPrevious} disabled={!hasPrevious || loading}>Предыдущая</Button>
           <Button onClick={onNext} disabled={!hasNext || loading}>Следующая</Button>
-        </Space>
+        </Space>}
         <Space>
           <Checkbox checked={autoRefresh} onChange={(event) => onAutoRefreshChange(event.target.checked)}>Автообновление · 5 сек.</Checkbox>
           <Button icon={<ReloadOutlined />} onClick={onRefresh} loading={loading}>Обновить</Button>
@@ -828,17 +669,11 @@ function AuditPanel({
 }
 
 export default function NetworkPage() {
-  const [nodes, setNodes] = useState<NetworkNode[]>([]);
-  const [actions, setActions] = useState<NetworkAction[]>([]);
-  const [jobs, setJobs] = useState<NetworkJob[]>([]);
+  const [modal, modalContext] = Modal.useModal();
+  const [notices, noticeContext] = message.useMessage();
+  const [nodeSnapshot, setNodeSnapshot] = useState<{ entries: NetworkDoctorNode[]; receivedAt: number; checkedAt: number } | null>(null);
+  const nodes = nodeSnapshot?.entries.map((entry) => entry.node) ?? [];
   const [auditEvents, setAuditEvents] = useState<NetworkAuditEvent[]>([]);
-  const [networkActivity, setNetworkActivity] = useState<NetworkActivity | null>(null);
-  const [activityWindow, setActivityWindow] = useState<NetworkActivityWindow>("24h");
-  const [activityLoading, setActivityLoading] = useState(false);
-  const [activityError, setActivityError] = useState<string | null>(null);
-  const [doctorReport, setDoctorReport] = useState<NetworkDoctorReport | null>(null);
-  const [doctorLoading, setDoctorLoading] = useState(false);
-  const [doctorError, setDoctorError] = useState<string | null>(null);
   const [auditFilters, setAuditFilters] = useState<AuditFilters>(EMPTY_AUDIT_FILTERS);
   const [auditDraftFilters, setAuditDraftFilters] = useState<AuditFilters>(EMPTY_AUDIT_FILTERS);
   const [auditBefore, setAuditBefore] = useState<string | undefined>();
@@ -848,23 +683,14 @@ export default function NetworkPage() {
   const [auditLoaded, setAuditLoaded] = useState(false);
   const [auditError, setAuditError] = useState<string | null>(null);
   const [auditAutoRefresh, setAuditAutoRefresh] = useState(true);
-  const [historyTab, setHistoryTab] = useState("jobs");
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [credentials, setCredentials] = useState<NetworkPrincipal[]>([]);
-  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
-  const [selectedActionName, setSelectedActionName] = useState<string | null>(null);
-  const [nodeSearch, setNodeSearch] = useState("");
-  const [actionSearch, setActionSearch] = useState("");
-  const [argsText, setArgsText] = useState("{}");
-  const [timeoutSeconds, setTimeoutSeconds] = useState(DEFAULT_TIMEOUT);
   const [loading, setLoading] = useState(true);
   const [credentialsLoading, setCredentialsLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
   const [nodesError, setNodesError] = useState<string | null>(null);
-  const [jobsError, setJobsError] = useState<string | null>(null);
   const [credentialsError, setCredentialsError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-  const [retryRequest, setRetryRequest] = useState<SubmitNetworkJobRequest | null>(null);
-  const [mutatingRequest, setMutatingRequest] = useState<{ request: SubmitNetworkJobRequest; actionName: string; nodeName: string } | null>(null);
+  const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
+  const [jobError, setJobError] = useState<string | null>(null);
   const [selectedJob, setSelectedJob] = useState<NetworkJob | null>(null);
   const [jobLoading, setJobLoading] = useState(false);
   const [reconciling, setReconciling] = useState(false);
@@ -879,107 +705,45 @@ export default function NetworkPage() {
   const [credentialScopes, setCredentialScopes] = useState<string[]>(["read"]);
   const [credentialLoading, setCredentialLoading] = useState(false);
   const [credentialToken, setCredentialToken] = useState<string | null>(null);
-  const [now, setNow] = useState(() => Date.now());
-  const requestKeyRef = useRef<string | null>(null);
   const auditRequestRef = useRef(0);
   const auditLoadingRef = useRef(false);
-  const activityRequestRef = useRef(0);
-  const activityQueryRef = useRef("");
-  const doctorRequestRef = useRef(0);
-  const sampleSelectionRef = useRef<{ nodeId: string | null; actionName: string | null } | null>(null);
   const jobRequestRef = useRef(0);
-  const submitRequestRef = useRef(0);
+  const nodeUpdateRef = useRef(0);
   const nodesRefreshPendingRef = useRef(false);
-  const jobsRefreshPendingRef = useRef(false);
-
-  const loadDoctor = useCallback(async () => {
-    const requestID = doctorRequestRef.current + 1;
-    doctorRequestRef.current = requestID;
-    setDoctorLoading(true);
-    setDoctorError(null);
-    try {
-      const response = await fetchNetworkDoctor();
-      if (requestID !== doctorRequestRef.current) return;
-      setDoctorReport(response);
-    } catch (error) {
-      if (requestID !== doctorRequestRef.current) return;
-      setDoctorError(errorMessage(error, "Не удалось получить диагностику gateway."));
-    } finally {
-      if (requestID === doctorRequestRef.current) setDoctorLoading(false);
-    }
-  }, []);
-
-  const loadWorkspace = useCallback(async () => {
-    setLoading(true);
-    setLoadError(null);
-    try {
-      const [nodeResponse, actionResponse, jobResponse] = await Promise.all([
-        fetchNetworkNodes(),
-        fetchNetworkActions(),
-        fetchNetworkJobs(),
-      ]);
-      setNodes((nodeResponse.nodes ?? []).map(normalizeNode));
-      setNodesError(null);
-      setActions(actionResponse.actions ?? []);
-      setJobs(jobResponse.jobs ?? []);
-      setJobsError(null);
-    } catch (error) {
-      setLoadError(errorMessage(error, "Не удалось загрузить Server Gateway."));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
   const refreshNodes = useCallback(async () => {
     if (nodesRefreshPendingRef.current) return;
     nodesRefreshPendingRef.current = true;
+    const generation = nodeUpdateRef.current;
     try {
-      const response = await fetchNetworkNodes();
-      setNodes((response.nodes ?? []).map(normalizeNode));
-      setNodesError(null);
+      let entries: NetworkDoctorNode[];
+      let checkedAt: number | null = null;
+      let warning: string | null = null;
+      try {
+        const report = await fetchNetworkDoctor();
+        entries = (report.nodes ?? []).map(({ node, issues }) => ({ node, issues: issues ?? [] }));
+        const timestamp = Date.parse(report.checked_at);
+        if (Number.isFinite(timestamp)) checkedAt = timestamp;
+      } catch (error) {
+        if (error instanceof ApiError && (error.status === 401 || error.status === 403)) throw error;
+        const response = await fetchNetworkNodes();
+        entries = (response.nodes ?? []).map((node) => ({ node, issues: [] }));
+        warning = "Сведения о сборках сейчас недоступны.";
+      }
+      if (generation === nodeUpdateRef.current) {
+        const receivedAt = Date.now();
+        const snapshotTime = checkedAt ?? receivedAt;
+        setNodeSnapshot((current) => ({
+          entries,
+          checkedAt: snapshotTime,
+          receivedAt: current?.checkedAt === snapshotTime ? current.receivedAt : receivedAt,
+        }));
+        setNodesError(warning);
+      }
     } catch (error) {
-      // Keep the last known node snapshot while the heartbeat endpoint is unavailable.
-      setNodesError(errorMessage(error, "Не удалось обновить heartbeat узлов."));
+      if (generation === nodeUpdateRef.current) setNodesError(errorMessage(error, "Не удалось обновить состояние узлов."));
     } finally {
       nodesRefreshPendingRef.current = false;
-    }
-  }, []);
-
-  const refreshJobs = useCallback(async () => {
-    if (jobsRefreshPendingRef.current) return;
-    jobsRefreshPendingRef.current = true;
-    try {
-      const response = await fetchNetworkJobs();
-      setJobs(response.jobs ?? []);
-      setJobsError(null);
-    } catch (error) {
-      setJobsError(errorMessage(error, "Не удалось обновить список job-ов."));
-    } finally {
-      jobsRefreshPendingRef.current = false;
-    }
-  }, []);
-
-  const loadActivity = useCallback(async (filters: AuditFilters, window: NetworkActivityWindow) => {
-    const requestID = activityRequestRef.current + 1;
-    activityRequestRef.current = requestID;
-    const query = networkActivityQuery(filters, window);
-    const queryKey = JSON.stringify(query);
-    if (queryKey !== activityQueryRef.current) {
-      activityQueryRef.current = queryKey;
-      setNetworkActivity(null);
-    }
-    setActivityLoading(true);
-    setActivityError(null);
-    try {
-      const response = await fetchNetworkActivity(query);
-      if (requestID !== activityRequestRef.current) return;
-      setNetworkActivity(response);
-    } catch (error) {
-      if (requestID !== activityRequestRef.current) return;
-      setNetworkActivity(null);
-      setActivityError(errorMessage(error, "Не удалось загрузить метрики активности."));
-    } finally {
-      if (requestID === activityRequestRef.current) setActivityLoading(false);
+      setLoading(false);
     }
   }, []);
 
@@ -989,7 +753,6 @@ export default function NetworkPage() {
     auditLoadingRef.current = true;
     setAuditLoading(true);
     setAuditError(null);
-    void loadActivity(filters, activityWindow);
     try {
       const response = await fetchNetworkAudit(auditQuery(filters, before));
       if (requestID !== auditRequestRef.current) return null;
@@ -999,7 +762,7 @@ export default function NetworkPage() {
       return requestID;
     } catch (error) {
       if (requestID !== auditRequestRef.current) return null;
-      setAuditError(errorMessage(error, "Не удалось загрузить журнал аудита."));
+      setAuditError(errorMessage(error, "Не удалось загрузить историю."));
       return null;
     } finally {
       if (requestID === auditRequestRef.current) {
@@ -1007,7 +770,7 @@ export default function NetworkPage() {
         setAuditLoading(false);
       }
     }
-  }, [activityWindow, loadActivity]);
+  }, []);
 
   const refreshAudit = useCallback(() => loadAudit(auditFilters, auditBefore), [auditBefore, auditFilters, loadAudit]);
 
@@ -1030,11 +793,6 @@ export default function NetworkPage() {
     setAuditBefore(undefined);
     setAuditBeforeHistory([]);
     await loadAudit(EMPTY_AUDIT_FILTERS);
-  };
-
-  const changeActivityWindow = (window: NetworkActivityWindow) => {
-    setActivityWindow(window);
-    if (historyTab === "audit" && auditLoaded) void loadActivity(auditFilters, window);
   };
 
   const loadNextAuditPage = async () => {
@@ -1068,143 +826,50 @@ export default function NetworkPage() {
   }, []);
 
   useEffect(() => {
-    void loadWorkspace();
+    void refreshNodes();
     void loadCredentials();
-    void loadDoctor();
-    const clock = window.setInterval(() => setNow(Date.now()), NODE_POLL_MS);
-    const nodePoll = window.setInterval(() => void refreshNodes(), NODE_POLL_MS);
-    const poll = window.setInterval(() => void refreshJobs(), JOB_POLL_MS);
-    return () => {
-      window.clearInterval(clock);
-      window.clearInterval(nodePoll);
-      window.clearInterval(poll);
-    };
-  }, [loadCredentials, loadDoctor, loadWorkspace, refreshJobs, refreshNodes]);
+    const timer = window.setInterval(() => void refreshNodes(), NODE_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [loadCredentials, refreshNodes]);
 
-  const filteredNodes = useMemo(() => {
-    const query = nodeSearch.trim().toLowerCase();
-    if (!query) return nodes;
-    return nodes.filter((node) => [node.name, node.hostname, node.os, node.arch, ...Object.values(node.labels)].some((value) => value.toLowerCase().includes(query)));
-  }, [nodeSearch, nodes]);
-
-  const selectedNode = nodes.find((node) => node.id === selectedNodeId) ?? nodes[0] ?? null;
-  const availableActions = useMemo(() => {
-    if (!selectedNode) return [];
-    const capabilities = new Set(selectedNode.actions);
-    return actions.filter((action) => capabilities.has(action.name));
-  }, [actions, selectedNode]);
-
-  const filteredActions = useMemo(() => {
-    const query = actionSearch.trim().toLowerCase();
-    if (!query) return availableActions;
-    return availableActions.filter((action) => `${action.name} ${action.description} ${action.scope}`.toLowerCase().includes(query));
-  }, [actionSearch, availableActions]);
-
-  const selectedAction = availableActions.find((action) => action.name === selectedActionName) ?? availableActions[0] ?? null;
-
-  useEffect(() => {
-    setSelectedNodeId((current) => current && nodes.some((node) => node.id === current) ? current : nodes[0]?.id ?? null);
-  }, [nodes]);
-
-  useEffect(() => {
-    setSelectedActionName((current) => current && availableActions.some((action) => action.name === current) ? current : availableActions[0]?.name ?? null);
-  }, [availableActions]);
-
-  useEffect(() => {
-    const actionName = selectedAction?.name ?? null;
-    const previous = sampleSelectionRef.current;
-    if (previous?.nodeId === selectedNodeId && previous.actionName === actionName) return;
-    sampleSelectionRef.current = { nodeId: selectedNodeId, actionName };
-    setTimeoutSeconds(defaultTimeoutForAction(actionName));
-    if (selectedAction) setArgsText(jsonText(actionSample(selectedAction, selectedNode)));
-  }, [selectedAction, selectedNode, selectedNodeId]);
-
-  const onlineCount = nodes.filter((node) => nodeStatus(node, now) === "online").length;
-  const offlineCount = nodes.filter((node) => nodeStatus(node, now) === "offline").length;
-  const disabledCount = nodes.filter((node) => nodeStatus(node, now) === "disabled").length;
-
-  const openJob = async (job: NetworkJob) => {
+  const loadJob = useCallback(async (id: string) => {
     const requestID = ++jobRequestRef.current;
-    setSelectedJob(job);
-    setReconciling(false);
     setJobLoading(true);
+    setJobError(null);
     try {
-      const detail = await fetchNetworkJob(job.id);
-      if (requestID !== jobRequestRef.current) return;
-      setSelectedJob(detail);
-      setJobs((current) => current.map((item) => item.id === detail.id ? updateJobSummary(item, detail) : item));
+      const detail = await fetchNetworkJob(id);
+      if (requestID === jobRequestRef.current) setSelectedJob(detail);
     } catch (error) {
-      if (requestID !== jobRequestRef.current) return;
-      message.error(errorMessage(error, "Не удалось загрузить результат job-а."));
+      if (requestID === jobRequestRef.current) setJobError(errorMessage(error, "Не удалось загрузить задание."));
     } finally {
       if (requestID === jobRequestRef.current) setJobLoading(false);
     }
-  };
+  }, []);
 
-  const openJobById = async (jobID: string) => {
-    const summary = jobs.find((job) => job.id === jobID);
-    if (summary) {
-      await openJob(summary);
-      return;
-    }
-    const requestID = ++jobRequestRef.current;
+  const openJobById = (id: string) => {
     setSelectedJob(null);
+    setSelectedJobId(id);
     setReconciling(false);
-    setJobLoading(true);
-    try {
-      const detail = await fetchNetworkJob(jobID);
-      if (requestID !== jobRequestRef.current) return;
-      setSelectedJob(detail);
-      setJobs((current) => current.some((job) => job.id === detail.id) ? current.map((job) => job.id === detail.id ? updateJobSummary(job, detail) : job) : [detail, ...current]);
-    } catch (error) {
-      if (requestID !== jobRequestRef.current) return;
-      message.error(errorMessage(error, "Не удалось загрузить результат job-а."));
-    } finally {
-      if (requestID === jobRequestRef.current) setJobLoading(false);
-    }
+    void loadJob(id);
   };
 
-  const refreshSelectedJob = useCallback(async () => {
-    if (!selectedJob) return;
-    const requestID = ++jobRequestRef.current;
-    const jobID = selectedJob.id;
-    setReconciling(false);
-    setJobLoading(true);
-    try {
-      const detail = await fetchNetworkJob(jobID);
-      if (requestID !== jobRequestRef.current) return;
-      setSelectedJob(detail);
-      setJobs((current) => current.map((job) => job.id === detail.id ? updateJobSummary(job, detail) : job));
-    } catch (error) {
-      if (requestID !== jobRequestRef.current) return;
-      message.error(errorMessage(error, "Не удалось обновить job."));
-    } finally {
-      if (requestID === jobRequestRef.current) setJobLoading(false);
-    }
-  }, [selectedJob]);
+  useEffect(() => {
+    if (!selectedJob || jobLoading || reconciling || !["queued", "dispatched", "running"].includes(selectedJob.state)) return;
+    const timer = window.setTimeout(() => void loadJob(selectedJob.id), JOB_POLL_MS);
+    return () => window.clearTimeout(timer);
+  }, [selectedJob, jobLoading, reconciling, loadJob]);
 
   useEffect(() => {
-    if (!selectedJob || jobLoading) return;
-    const summary = jobs.find((job) => job.id === selectedJob.id);
-    if (!summary) return;
-    const changed = summary.state !== selectedJob.state
-      || summary.cancel_requested !== selectedJob.cancel_requested
-      || summary.completed_at !== selectedJob.completed_at
-      || summary.archived !== selectedJob.archived
-      || progressMarker(summary.progress) !== progressMarker(selectedJob.progress);
-    if (changed) void refreshSelectedJob();
-  }, [jobLoading, jobs, refreshSelectedJob, selectedJob]);
-
-  useEffect(() => {
-    if (historyTab !== "audit" || !auditLoaded || !auditAutoRefresh || auditLoading) return;
+    if (!historyOpen || !auditLoaded || !auditAutoRefresh || auditLoading) return;
     const poll = window.setInterval(() => {
       if (!auditLoadingRef.current) void refreshAudit();
     }, JOB_POLL_MS);
     return () => window.clearInterval(poll);
-  }, [auditAutoRefresh, auditLoaded, auditLoading, historyTab, refreshAudit]);
+  }, [auditAutoRefresh, auditLoaded, auditLoading, historyOpen, refreshAudit]);
 
   const cancelSelectedJob = async () => {
-    if (!selectedJob || selectedJob.cancel_requested) return;
+    if (!selectedJob || selectedJob.cancel_requested || jobLoading) return;
+    setJobLoading(true);
     const requestID = ++jobRequestRef.current;
     const jobID = selectedJob.id;
     setReconciling(false);
@@ -1213,13 +878,12 @@ export default function NetworkPage() {
       if (requestID !== jobRequestRef.current) return;
       ++jobRequestRef.current;
       setSelectedJob(updated);
-      setJobs((current) => current.map((job) => job.id === updated.id ? updateJobSummary(job, updated) : job));
       setJobLoading(false);
-      message.success("Запрос на отмену отправлен");
+      notices.success("Запрос на отмену отправлен");
     } catch (error) {
       if (requestID !== jobRequestRef.current) return;
       setJobLoading(false);
-      message.error(errorMessage(error, "Не удалось отменить job."));
+      notices.error(errorMessage(error, "Не удалось отменить job."));
     }
   };
 
@@ -1238,86 +902,37 @@ export default function NetworkPage() {
         timeout_seconds: DEFAULT_TIMEOUT,
       });
       if (requestID !== jobRequestRef.current) return;
-      setJobs((current) => [job, ...current.filter((item) => item.id !== job.id)]);
+      setSelectedJobId(job.id);
       setSelectedJob(job);
       setReconciling(false);
       setJobLoading(false);
-      message.success(`Сверка ${job.id.slice(0, 8)} отправлена`);
+      notices.success("Сверка запущена");
     } catch (error) {
       if (requestID !== jobRequestRef.current) return;
       setReconciling(false);
       setJobLoading(false);
-      message.error(errorMessage(error, "Не удалось запустить сверку результата."));
+      notices.error(errorMessage(error, "Не удалось запустить сверку результата."));
     }
-  };
-
-  const executeRequest = async (request: SubmitNetworkJobRequest) => {
-    const requestID = ++jobRequestRef.current;
-    const submitID = ++submitRequestRef.current;
-    setSubmitting(true);
-    requestKeyRef.current = request.idempotency_key;
-    try {
-      const job = await submitNetworkJob(request);
-      setJobs((current) => [job, ...current.filter((item) => item.id !== job.id)]);
-      if (submitID === submitRequestRef.current) {
-        requestKeyRef.current = null;
-        setRetryRequest(null);
-      }
-      if (requestID !== jobRequestRef.current) return;
-      setSelectedJob(job);
-      setReconciling(false);
-      setJobLoading(false);
-      message.success(`Job ${job.id.slice(0, 8)} отправлена`);
-    } catch (error) {
-      if (submitID === submitRequestRef.current) setRetryRequest(request);
-      if (requestID !== jobRequestRef.current) return;
-      message.error(errorMessage(error, "Не удалось отправить job. Ключ idempotency сохранён для повтора."));
-    } finally {
-      if (submitID === submitRequestRef.current) setSubmitting(false);
-    }
-  };
-
-  const submitAction = async () => {
-    if (!selectedNode || !selectedAction || submitting) return;
-    let args: unknown;
-    try {
-      args = JSON.parse(argsText);
-    } catch {
-      message.error("Аргументы должны быть корректным JSON.");
-      return;
-    }
-    if (!isRecord(args)) {
-      message.error("Корень аргументов должен быть JSON-объектом.");
-      return;
-    }
-    const request: SubmitNetworkJobRequest = {
-      node_id: selectedNode.id,
-      action: selectedAction.name,
-      args,
-      idempotency_key: requestKeyRef.current ?? createIdempotencyKey(),
-      timeout_seconds: Math.max(1, Math.min(MAX_TIMEOUT, Number(timeoutSeconds) || DEFAULT_TIMEOUT)),
-    };
-    if (selectedAction.mutating) {
-      setMutatingRequest({ request, actionName: selectedAction.name, nodeName: selectedNode.name });
-      return;
-    }
-    await executeRequest(request);
   };
 
   const disableNode = (node: NetworkNode) => {
-    Modal.confirm({
+    modal.confirm({
       title: node.disabled ? `Включить ${node.name}?` : `Отключить ${node.name}?`,
-      content: node.disabled ? "Агент снова сможет принимать job-ы." : "Новые job-ы для узла будут заблокированы.",
+      content: node.disabled ? "Агент снова сможет принимать задания." : "Новые задания для узла будут заблокированы.",
       okText: node.disabled ? "Включить" : "Отключить",
       okType: node.disabled ? "primary" : "danger",
       cancelText: "Отмена",
       onOk: async () => {
         try {
           const updated = await setNetworkNodeDisabled(node.id, !node.disabled);
-          setNodes((current) => current.map((item) => item.id === updated.id ? normalizeNode(updated) : item));
-          message.success(updated.disabled ? "Узел отключён" : "Узел включён");
+          ++nodeUpdateRef.current;
+          setNodeSnapshot((current) => current && ({
+            ...current,
+            entries: current.entries.map((entry) => entry.node.id === updated.id ? { ...entry, node: updated } : entry),
+          }));
+          notices.success(updated.disabled ? "Узел отключён" : "Узел включён");
         } catch (error) {
-          message.error(errorMessage(error, "Не удалось изменить состояние узла."));
+          notices.error(errorMessage(error, "Не удалось изменить состояние узла."));
         }
       },
     });
@@ -1332,7 +947,7 @@ export default function NetworkPage() {
   const enroll = async () => {
     const nodeId = enrollmentNodeId.trim();
     if (!enrollmentName.trim() || !isValidNodeId(nodeId) || enrollmentLoading) {
-      if (nodeId && !isValidNodeId(nodeId)) message.error("node_id: 1–64 символа, только латиница, цифры, _, ., -; первый символ — буква или цифра.");
+      if (nodeId && !isValidNodeId(nodeId)) notices.error("node_id: 1–64 символа, только латиница, цифры, _, ., -; первый символ — буква или цифра.");
       return;
     }
     setEnrollmentLoading(true);
@@ -1340,9 +955,9 @@ export default function NetworkPage() {
       const token = await enrollNetworkNode({ name: enrollmentName.trim(), node_id: nodeId });
       setEnrollmentOpen(false);
       setEnrollmentToken(token);
-      message.success("Одноразовый токен выпущен");
+      notices.success("Одноразовый токен выпущен");
     } catch (error) {
-      message.error(errorMessage(error, "Не удалось выпустить токен enrollment."));
+      notices.error(errorMessage(error, "Не удалось выпустить токен enrollment."));
     } finally {
       setEnrollmentLoading(false);
     }
@@ -1350,7 +965,7 @@ export default function NetworkPage() {
 
   const openCredential = () => {
     setCredentialName("");
-    setCredentialNodes(selectedNode ? [selectedNode.id] : []);
+    setCredentialNodes(nodes.length === 1 ? [nodes[0].id] : []);
     setCredentialScopes(["read"]);
     setCredentialOpen(true);
   };
@@ -1368,9 +983,9 @@ export default function NetworkPage() {
       setCredentials((current) => [created.credential, ...current]);
       setCredentialOpen(false);
       setCredentialToken(created.token);
-      message.success("Credential создана");
+      notices.success("Credential создана");
     } catch (error) {
-      message.error(errorMessage(error, "Не удалось создать credential."));
+      notices.error(errorMessage(error, "Не удалось создать credential."));
     } finally {
       setCredentialLoading(false);
     }
@@ -1380,9 +995,9 @@ export default function NetworkPage() {
     try {
       await revokeNetworkCredential(credential.id);
       setCredentials((current) => current.filter((item) => item.id !== credential.id));
-      message.success("Credential отозвана");
+      notices.success("Credential отозвана");
     } catch (error) {
-      message.error(errorMessage(error, "Не удалось отозвать credential."));
+      notices.error(errorMessage(error, "Не удалось отозвать credential."));
     }
   };
 
@@ -1390,145 +1005,57 @@ export default function NetworkPage() {
     setAuditDraftFilters((current) => ({ ...current, [field]: value }));
   };
 
-  const changeHistoryTab = (key: string) => {
-    setHistoryTab(key);
-    if (key === "audit" && !auditLoaded) void loadAudit(auditFilters);
+  const toggleHistory = () => {
+    if (!historyOpen) void refreshAudit();
+    setHistoryOpen(!historyOpen);
   };
 
   return (
-    <PageLayout
-      title="Server Gateway"
-      subtitle="Админский шлюз для SSH и MCP операций по узлам RCNet"
-      actions={<Button data-testid="network-refresh" icon={<ReloadOutlined />} onClick={() => { void loadWorkspace(); void loadCredentials(); void loadDoctor(); }}>Обновить</Button>}
-    >
-      {loadError ? <Alert type="error" showIcon icon={<ExclamationCircleOutlined />} message={loadError} action={<Button size="small" onClick={() => { void loadWorkspace(); }}>Повторить</Button>} /> : null}
-
-      <div className="network-status-strip" aria-label="Состояние узлов">
-        <div className="network-status-strip__lead"><CloudServerOutlined /><span>RCNet</span><small>{nodes.length ? "gateway подключён" : "ожидает конфигурации"}</small></div>
-        <div className="network-status-strip__metric network-status-strip__metric--online"><strong>{onlineCount}</strong><span>онлайн</span></div>
-        <div className="network-status-strip__metric network-status-strip__metric--offline"><strong>{offlineCount}</strong><span>офлайн</span></div>
-        <div className="network-status-strip__metric"><strong>{disabledCount}</strong><span>отключено</span></div>
-        <div className="network-status-strip__metric"><strong>{jobs.length}</strong><span>job-ов</span></div>
-      </div>
-
-      <AppPanel className="network-panel network-doctor-panel" title="Диагностика gateway и узлов">
-        <NetworkDoctor report={doctorReport} loading={doctorLoading} error={doctorError} onRefresh={() => void loadDoctor()} />
+    <PageLayout title="RCNet">
+      {modalContext}
+      {noticeContext}
+      <NetworkNodes
+        entries={nodeSnapshot?.entries ?? []}
+        checkedAt={nodeSnapshot?.checkedAt ?? 0}
+        receivedAt={nodeSnapshot?.receivedAt ?? 0}
+        loading={loading}
+        error={nodesError}
+        onRetry={() => void refreshNodes()}
+        onEnroll={openEnrollment}
+        onToggleNode={disableNode}
+      />
+      <AppPanel className="network-panel network-history">
+        <h2 className="network-history__heading">
+          <button type="button" onClick={toggleHistory} aria-expanded={historyOpen} aria-controls="network-history-content">
+            История <RightOutlined aria-hidden="true" />
+          </button>
+        </h2>
+        <div id="network-history-content" hidden={!historyOpen}>
+          {historyOpen && <AuditPanel
+            events={auditEvents}
+            filters={auditDraftFilters}
+            loading={auditLoading}
+            error={auditError}
+            hasPrevious={auditBeforeHistory.length > 0}
+            hasNext={Boolean(auditNextCursor)}
+            autoRefresh={auditAutoRefresh}
+            onFilterChange={changeAuditDraftFilter}
+            onApply={() => void applyAuditFilters()}
+            onReset={() => void resetAuditFilters()}
+            onRefresh={() => void refreshAudit()}
+            onPrevious={() => void loadPreviousAuditPage()}
+            onNext={() => void loadNextAuditPage()}
+            onAutoRefreshChange={setAuditAutoRefresh}
+            onOpenJob={openJobById}
+          />}
+        </div>
       </AppPanel>
 
-      <div className="network-console">
-        <AppPanel className="network-panel network-nodes-panel" title={`Узлы · ${nodes.length}`}>
-          <Input.Search allowClear placeholder="Поиск по имени, hostname, label" value={nodeSearch} onChange={(event) => setNodeSearch(event.target.value)} />
-          {nodesError ? <Alert className="network-inline-alert" type="warning" showIcon message={nodesError} /> : null}
-          <div className="network-node-list">
-            {loading ? <div className="network-panel-loading"><Spin /></div> : filteredNodes.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={nodes.length ? "Ничего не найдено" : "Узлы ещё не зарегистрированы"} /> : filteredNodes.map((node) => {
-              const selected = node.id === selectedNodeId;
-              return (
-                <button type="button" key={node.id} className={selected ? "network-node network-node--selected" : "network-node"} onClick={() => setSelectedNodeId(node.id)}>
-                  <span className="network-node__dot" data-status={nodeStatus(node, now)} />
-                  <span className="network-node__body"><strong>{node.name}</strong><small>{node.hostname} · {node.os}/{node.arch}</small></span>
-                  <NodeStatusTag node={node} now={now} />
-                </button>
-              );
-            })}
-          </div>
-          <Button block icon={<KeyOutlined />} aria-label="Подключить узел" data-testid="network-enroll" onClick={openEnrollment}>Подключить узел</Button>
-        </AppPanel>
-
-        <div className="network-console__main">
-          <AppPanel className="network-panel network-runner-panel" title="Выполнить действие">
-            {selectedNode ? (
-              <div className="network-selected-node">
-                <div><span className="network-eyebrow">Целевой узел</span><strong>{selectedNode.name}</strong><small>{selectedNode.hostname} · {relativeTime(selectedNode.last_seen, now)}</small></div>
-                <Space>
-                  <NodeStatusTag node={selectedNode} now={now} />
-                  <Button size="small" icon={selectedNode.disabled ? <UnlockOutlined /> : <LockOutlined />} onClick={() => disableNode(selectedNode)}>{selectedNode.disabled ? "Включить" : "Отключить"}</Button>
-                </Space>
-                <div className="network-node-capabilities">
-                  <div><span>roots</span><strong>{selectedNode.roots.length ? selectedNode.roots.join(", ") : "—"}</strong></div>
-                  <div><span>runtimes</span><strong>{selectedNode.runtimes.length ? selectedNode.runtimes.join(", ") : "—"}</strong></div>
-                  <div><span>actions</span><strong>{selectedNode.actions.length ? selectedNode.actions.join(", ") : "—"}</strong></div>
-                </div>
-              </div>
-            ) : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Выберите узел для выполнения действия" />}
-            <div className="network-action-picker">
-              <Input.Search allowClear placeholder="Поиск в каталоге действий" value={actionSearch} onChange={(event) => setActionSearch(event.target.value)} />
-              <div className="network-action-list">
-                {loading ? <div className="network-panel-loading"><Spin /></div> : filteredActions.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={!selectedNode ? "Выберите узел для просмотра доступных действий" : availableActions.length ? "Ничего не найдено" : "Узел не объявил доступных действий"} /> : filteredActions.map((action) => {
-                  const selected = action.name === selectedActionName;
-                  return <button type="button" key={action.name} className={selected ? "network-action network-action--selected" : "network-action"} onClick={() => setSelectedActionName(action.name)}><span className="network-action__name"><code>{action.name}</code>{action.mutating ? <Tag color="error">mutating</Tag> : <Tag color="success">read</Tag>}</span><small>{action.description || "Без описания"} · scope: {action.scope}</small></button>;
-                })}
-              </div>
-            </div>
-            {selectedAction ? (
-              <div className="network-action-form">
-                <div className="network-form-heading"><div><span className="network-eyebrow">JSON arguments</span><strong>{selectedAction.name}</strong></div>{selectedAction.input_schema ? <Tag icon={<CodeOutlined />}>schema доступна</Tag> : null}</div>
-                <Input.TextArea aria-label="JSON arguments" className="network-json-input" value={argsText} onChange={(event) => setArgsText(event.target.value)} autoSize={{ minRows: 5, maxRows: 12 }} spellCheck={false} />
-                <div className="network-action-form__footer">
-                  <label>Timeout, сек. <Input type="number" min={1} max={MAX_TIMEOUT} value={timeoutSeconds} onChange={(event) => setTimeoutSeconds(Number(event.target.value))} /></label>
-                  <Space>
-                    {retryRequest ? <Button data-testid="network-retry" icon={<SyncOutlined />} onClick={() => void executeRequest(retryRequest)} disabled={submitting}>Повторить последний</Button> : null}
-                    <Button data-testid="network-submit" type="primary" icon={<SendOutlined />} onClick={() => void submitAction()} loading={submitting} disabled={!selectedNode || selectedNode.disabled}>{selectedAction.mutating ? "Подтвердить и выполнить" : "Выполнить"}</Button>
-                  </Space>
-                </div>
-                {selectedAction.input_schema ? <details className="network-schema"><summary>Показать input schema</summary><pre>{jsonText(selectedAction.input_schema)}</pre></details> : null}
-              </div>
-            ) : null}
-          </AppPanel>
-
-          <AppPanel className="network-panel network-jobs-panel" title="История операций">
-            <Tabs
-              activeKey={historyTab}
-              onChange={changeHistoryTab}
-              items={[
-                {
-                  key: "jobs",
-                  label: `Job queue · ${jobs.length}`,
-                  children: <>
-                    {jobsError ? <Alert className="network-inline-alert" type="warning" showIcon message={jobsError} /> : null}
-                    {loading && jobs.length === 0 ? <div className="network-panel-loading"><Spin /></div> : jobs.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Job-ов ещё нет" /> : <List className="network-jobs-list" dataSource={jobs} renderItem={(job) => {
-                      const node = nodes.find((item) => item.id === job.request.node_id);
-                      return <List.Item actions={[<Button key="open" type="link" onClick={() => void openJob(job)}>Открыть</Button>]}>
-                        <List.Item.Meta avatar={<span className="network-job-icon"><CheckCircleOutlined /></span>} title={<span className="network-job-title"><code>{job.request.action}</code><JobStateTag state={job.state} workflowAction={isWorkflowOperationAction(job.request.action) || job.request.action === WORKFLOW_RECONCILE_ACTION} /></span>} description={<span>{node?.name ?? job.request.node_id} · {formatTime(job.created_at)}{job.principal ? ` · ${job.principal}` : ""}</span>} />
-                      </List.Item>;
-                    }} />}
-                  </>,
-                },
-                {
-                  key: "audit",
-                  label: "Журнал",
-                  children: <AuditPanel
-                    events={auditEvents}
-                    activity={networkActivity}
-                    activityLoading={activityLoading}
-                    activityError={activityError}
-                    activityWindow={activityWindow}
-                    filters={auditDraftFilters}
-                    loading={auditLoading}
-                    error={auditError}
-                    hasPrevious={auditBeforeHistory.length > 0}
-                    hasNext={Boolean(auditNextCursor)}
-                    autoRefresh={auditAutoRefresh}
-                    onFilterChange={changeAuditDraftFilter}
-                    onApply={() => void applyAuditFilters()}
-                    onReset={() => void resetAuditFilters()}
-                    onRefresh={() => void refreshAudit()}
-                    onPrevious={() => void loadPreviousAuditPage()}
-                    onNext={() => void loadNextAuditPage()}
-                    onAutoRefreshChange={setAuditAutoRefresh}
-                    onActivityWindowChange={changeActivityWindow}
-                    onOpenJob={(jobID) => void openJobById(jobID)}
-                  />,
-                },
-              ]}
-            />
-          </AppPanel>
-        </div>
-      </div>
-
-      <AppPanel className="network-panel network-credentials-panel" title="Доступы агентов">
-        <div className="network-credentials-toolbar"><Typography.Text type="secondary">Scoped credentials для CLI/MCP. В списке токены никогда не показываются.</Typography.Text><Button data-testid="network-create-credential" type="primary" icon={<KeyOutlined />} onClick={openCredential}>Создать credential</Button></div>
+      <AppPanel className="network-panel network-credentials-panel">
+        <div className="network-section-heading"><h2>Доступы агентов</h2><Button data-testid="network-create-credential" icon={<KeyOutlined />} onClick={openCredential}>Создать доступ</Button></div>
         {credentialsError ? <Alert type="warning" showIcon message={credentialsError} action={<Button size="small" onClick={() => void loadCredentials()}>Повторить</Button>} /> : null}
         {credentialsLoading ? <div className="network-panel-loading"><Spin /></div> : credentials.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Scoped credentials ещё не созданы" /> : <div className="network-credentials-list">{credentials.map((credential) => <div className="network-credential" key={credential.id}><div><strong>{credential.name}</strong><small>{credential.nodes.join(", ")} · создана {formatTime(credential.created_at)}</small></div><div className="network-credential__scopes">{credential.scopes.map((scope) => <Tag key={scope}>{scope}</Tag>)}</div><Popconfirm title="Отозвать credential?" description="Агент потеряет доступ сразу после ответа gateway." okText="Отозвать" cancelText="Отмена" onConfirm={() => void revokeCredential(credential)}><Button danger type="text" icon={<DeleteOutlined />} aria-label={`Отозвать ${credential.name}`} /></Popconfirm></div>)}</div>}
+        {nodeSnapshot && <DisabledNodes entries={nodeSnapshot.entries} checkedAt={nodeSnapshot.checkedAt} receivedAt={nodeSnapshot.receivedAt} onToggleNode={disableNode} />}
       </AppPanel>
 
       <Modal open={enrollmentOpen} title="Подключить узел" onCancel={() => setEnrollmentOpen(false)} onOk={() => void enroll()} okText="Выпустить одноразовый токен" cancelText="Отмена" confirmLoading={enrollmentLoading} okButtonProps={{ disabled: !enrollmentName.trim() || !isValidNodeId(enrollmentNodeId.trim()), "data-testid": "network-enrollment-submit" }} destroyOnHidden>
@@ -1536,36 +1063,19 @@ export default function NetworkPage() {
       </Modal>
 
       <Modal open={credentialOpen} title="Создать scoped credential" onCancel={() => setCredentialOpen(false)} onOk={() => void createCredential()} okText="Создать и показать токен" cancelText="Отмена" confirmLoading={credentialLoading} okButtonProps={{ disabled: !credentialName.trim() || credentialNodes.length === 0 || credentialScopes.length === 0, "data-testid": "network-credential-submit" }} destroyOnHidden>
-        <div className="network-modal-form"><label>Название credential<Input value={credentialName} onChange={(event) => setCredentialName(event.target.value)} placeholder="например, deploy-bot" autoFocus /></label><label>Узлы<Select mode="multiple" value={credentialNodes} onChange={setCredentialNodes} options={[{ value: "*", label: "Все узлы (*) — явно" }, ...nodes.map((node) => ({ value: node.id, label: `${node.name} · ${node.hostname}` }))]} placeholder="Выберите точные id или *" /></label><label>Scopes<Checkbox.Group value={credentialScopes} onChange={(value) => setCredentialScopes(Array.from(new Set(["read", ...value.map(String)])))} options={SCOPES.map((scope) => ({ label: SCOPE_LABELS[scope], value: scope, disabled: scope === "read" }))} /></label><Typography.Paragraph type="secondary">read обязателен для диагностики и остаётся включённым. Добавьте exec для команд, write для файлов, control для сервисов; admin выдаёт управление доступами и требует отдельного решения.</Typography.Paragraph></div>
-      </Modal>
-
-      <Modal
-        open={Boolean(mutatingRequest)}
-        title="Подтвердить mutating action?"
-        onCancel={() => setMutatingRequest(null)}
-        onOk={async () => {
-          if (!mutatingRequest) return;
-          const pending = mutatingRequest;
-          await executeRequest(pending.request);
-          setMutatingRequest(null);
-        }}
-        okText="Выполнить"
-        okType="danger"
-        cancelText="Отмена"
-        confirmLoading={submitting}
-        destroyOnHidden
-      >
-        {mutatingRequest ? `«${mutatingRequest.actionName}» изменит состояние узла ${mutatingRequest.nodeName}. Запрос уйдёт с текущими JSON-аргументами.` : null}
+        <div className="network-modal-form"><label>Название credential<Input value={credentialName} onChange={(event) => setCredentialName(event.target.value)} placeholder="например, deploy-bot" autoFocus /></label><label>Узлы<Select mode="multiple" value={credentialNodes} onChange={setCredentialNodes} options={[{ value: "*", label: "Все узлы (*) — явно" }, ...nodes.map((node) => ({ value: node.id, label: node.name || node.id }))]} placeholder="Выберите точные id или *" /></label><label>Scopes<Checkbox.Group value={credentialScopes} onChange={(value) => setCredentialScopes(Array.from(new Set(["read", ...value.map(String)])))} options={SCOPES.map((scope) => ({ label: SCOPE_LABELS[scope], value: scope, disabled: scope === "read" }))} /></label><Typography.Paragraph type="secondary">read обязателен для диагностики и остаётся включённым. Добавьте exec для команд, write для файлов, control для сервисов; admin выдаёт управление доступами и требует отдельного решения.</Typography.Paragraph></div>
       </Modal>
 
       <SecretTokenModal token={enrollmentToken?.token ?? null} title="Токен enrollment" command="rcnet enroll --config /private/path/node.json --enrollment-token-file /private/path/enrollment.token" instructions="Скопируйте токен в /private/path/enrollment.token, выставьте права 0600 и передайте этот файл команде rcnet enroll." onClose={() => setEnrollmentToken(null)} />
       <SecretTokenModal token={credentialToken} title="Токен credential" command="RCNET_URL=https://utils.alexeyav.ru/api/network RCNET_TOKEN_FILE=/private/path/agent.token" instructions="Скопируйте токен в /private/path/agent.token с правами 0600. Передавайте путь через RCNET_TOKEN_FILE; не вставляйте значение токена в команду." onClose={() => setCredentialToken(null)} />
       <JobResultDrawer
+        open={selectedJobId !== null}
         job={selectedJob}
+        error={jobError}
         loading={jobLoading}
         reconciling={reconciling}
-        onClose={() => { ++jobRequestRef.current; setSelectedJob(null); setJobLoading(false); setReconciling(false); }}
-        onRefresh={() => void refreshSelectedJob()}
+        onClose={() => { ++jobRequestRef.current; setSelectedJobId(null); setSelectedJob(null); setJobError(null); setJobLoading(false); setReconciling(false); }}
+        onRefresh={() => { if (selectedJobId) void loadJob(selectedJobId); }}
         onCancel={() => void cancelSelectedJob()}
         onReconcile={() => void reconcileSelectedJob()}
       />

@@ -47,15 +47,6 @@ export type NetworkDoctorReport = {
   issues: NetworkDoctorIssue[];
 };
 
-export type NetworkAction = {
-  name: string;
-  description: string;
-  mutating: boolean;
-  scope: string;
-  /** Optional JSON-schema-like description supplied by newer gateways. */
-  input_schema?: Record<string, unknown>;
-};
-
 export type NetworkJobResult = {
   ok: boolean;
   data?: unknown;
@@ -145,8 +136,6 @@ export type NetworkPrincipal = {
 };
 
 export type NodesResponse = { nodes: NetworkNode[] };
-export type ActionsResponse = { actions: NetworkAction[] };
-export type JobsResponse = { jobs: NetworkJob[] };
 export type CredentialsResponse = { credentials: NetworkPrincipal[] };
 
 export type EnrollNodeRequest = {
@@ -204,60 +193,4 @@ export type NetworkAuditQuery = {
 export type NetworkAuditResponse = {
   events: NetworkAuditEvent[];
   next_cursor?: string;
-};
-
-export type NetworkActivityWindow = "1h" | "24h" | "7d";
-
-export type NetworkActivityQuery = {
-  window: NetworkActivityWindow;
-  node?: string;
-  action?: string;
-  actor?: string;
-};
-
-export type NetworkActivityLatency = {
-  samples: number;
-  mean_ms?: number;
-  p95_ms?: number;
-};
-
-export type NetworkActivitySummary = {
-  requests: number;
-  succeeded: number;
-  failed: number;
-  cancelled: number;
-  unknown: number;
-  pending: number;
-  queue_ms: NetworkActivityLatency;
-  execution_ms: NetworkActivityLatency;
-  transfer_bytes: number;
-  transfer_samples: number;
-  transfer_unknown: number;
-};
-
-export type NetworkActivityBucket = NetworkActivitySummary & {
-  start: string;
-  end: string;
-};
-
-export type NetworkActivityAction = NetworkActivitySummary & {
-  action: string;
-};
-
-export type NetworkActivityCoverage = {
-  retained_jobs: number;
-  oldest_job_at?: string;
-  archived_in_window: number;
-};
-
-export type NetworkActivity = {
-  window: NetworkActivityWindow;
-  from: string;
-  to: string;
-  bucket_seconds: number;
-  basis: string;
-  coverage: NetworkActivityCoverage;
-  totals: NetworkActivitySummary;
-  buckets: NetworkActivityBucket[];
-  actions: NetworkActivityAction[];
 };

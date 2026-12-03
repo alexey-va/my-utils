@@ -521,6 +521,48 @@ describe("WireGuardPage", () => {
     expect(within(history).getByText("Переключение на резервный exit")).toBeInTheDocument();
   });
 
+  it("keeps mobile exit diagnostics and peer controls behind their named status rows", async () => {
+    const media = window.matchMedia;
+    vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
+      ...media(query), matches: query === "(max-width: 575px)",
+    }));
+    render(<WireGuardPage />);
+
+    const peerDetails = (await screen.findByText(peer.name)).closest("details")!;
+    const peerSummary = peerDetails.querySelector("summary")!;
+    expect(peerSummary).toHaveTextContent("Онлайн");
+    const address = within(peerDetails).getByText(peer.assignedIp);
+    expect(address).not.toBeVisible();
+    fireEvent.click(peerSummary);
+    expect(address).toBeVisible();
+    expect(within(peerDetails).getByRole("button", { name: `Действия ${peer.name}` })).toBeVisible();
+    expect(within(peerDetails).getByRole("button", { name: `Открыть график ${peer.name}` })).toBeVisible();
+    expect(within(peerDetails).getByRole("button", { name: `Изменить порядок ${peer.name}` })).toBeVisible();
+    fireEvent.click(peerSummary);
+    expect(address).not.toBeVisible();
+
+    const exitDetails = screen.getByText("Основной exit", { exact: true }).closest("details")!;
+    const exitSummary = exitDetails.querySelector("summary")!;
+    expect(exitSummary).toHaveTextContent("Активен");
+    const handshake = within(exitDetails).getByText("Handshake");
+    expect(handshake).not.toBeVisible();
+    fireEvent.click(exitSummary);
+    expect(handshake).toBeVisible();
+  });
+
+  it("preserves a collapsed category when fresh VPN data arrives", async () => {
+    api.fetchSnapshot
+      .mockResolvedValueOnce(snapshot())
+      .mockResolvedValue(snapshot(relay, [{ ...peer, name: "Обновлённое имя" }]));
+    render(<WireGuardPage />);
+
+    const category = (await screen.findByText(userCategory.name, { selector: "button span" })).closest("button")!;
+    fireEvent.click(category);
+    fireEvent.click(screen.getByRole("radio", { name: "7д" }));
+    await screen.findByText("Обновлённое имя");
+    expect(category).toHaveAttribute("aria-expanded", "false");
+  });
+
   it("updates the relative heartbeat age every second without another API request", async () => {
     const lastSeenAt = "2026-08-19T18:00:00Z";
     const lastSeenMs = new Date(lastSeenAt).getTime();
@@ -811,6 +853,7 @@ describe("WireGuardPage", () => {
       { timeout: 15_000 },
     );
     const drawerQueries = within(drawer);
+    expect(drawer.closest(".ant-drawer-content-wrapper")).toHaveStyle({ transitionProperty: "transform, opacity" });
     expect(drawerQueries.getByLabelText("Гистограмма трафика, общая шкала до 4.00 KiB")).toBeInTheDocument();
     expect(drawerQueries.getByLabelText("Начало периода 2026-08-19T17:00:00Z")).toBeInTheDocument();
     expect(drawerQueries.getByLabelText("Конец периода 2026-08-19T18:00:00Z")).toBeInTheDocument();

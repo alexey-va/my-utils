@@ -3,8 +3,8 @@ import {
   ExpandAltOutlined,
   PlusOutlined,
 } from "@ant-design/icons";
-import { Button, Dropdown, Empty, Form, Input, Modal, Segmented, Select, Typography, message } from "antd";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Button, Dropdown, Empty, Form, Grid, Input, Modal, Segmented, Select, Typography, message } from "antd";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError } from "../../api/errors";
 import PageLayout from "../../shared/components/PageLayout";
 import {
@@ -37,6 +37,7 @@ import type {
   WireGuardRelay,
 } from "./types";
 import WireGuardCredentialsModal from "./WireGuardCredentialsModal";
+import WireGuardDisclosure from "./WireGuardDisclosure";
 import WireGuardExitHealthChart from "./WireGuardExitHealthChart";
 import WireGuardPeerMetricsDrawer from "./WireGuardPeerMetricsDrawer";
 import WireGuardPeerOrganizer from "./WireGuardPeerOrganizer";
@@ -378,6 +379,7 @@ function RelayDashboard({ relay, onDelete, onAgentToken }: {
   onDelete: () => void;
   onAgentToken: (token: string) => void;
 }) {
+  const compact = Grid.useBreakpoint().xs === true;
   const [selected, setSelected] = useState<WireGuardRelay | null>(null);
   const [categories, setCategories] = useState<WireGuardPeerCategory[]>([]);
   const [peers, setPeers] = useState<WireGuardPeer[]>([]);
@@ -699,19 +701,21 @@ function RelayDashboard({ relay, onDelete, onAgentToken }: {
     });
   };
 
-  const renderPeer = (peer: WireGuardPeer) => {
+  const renderPeer = (peer: WireGuardPeer, dragHandle: ReactNode) => {
     const presence = peerPresence(peer, now);
     const download = bytes(peer.traffic.downloadBytes);
     const upload = bytes(peer.traffic.uploadBytes);
-    return (
+    const fields = (
       <>
+        {dragHandle}
         <div className="wireguard-peer__identity">
-          <strong>{peer.name}</strong>
+          {!compact && <strong>{peer.name}</strong>}
           <code>{peer.assignedIp}</code>
+          {compact && peer.latestHandshakeAt && <small>Последняя связь {relativeTime(peer.latestHandshakeAt, now)}</small>}
         </div>
-        <span className={`wireguard-status wireguard-status--${presence.tone}`}>
+        {!compact && <span className={`wireguard-status wireguard-status--${presence.tone}`}>
           <i aria-hidden="true" /> {presence.label}
-        </span>
+        </span>}
         <div className="wireguard-peer__traffic">
           <span className="wireguard-peer__traffic-value">
             <span
@@ -771,6 +775,16 @@ function RelayDashboard({ relay, onDelete, onAgentToken }: {
         </div>
       </>
     );
+    if (!compact) return fields;
+    return (
+      <WireGuardDisclosure
+        name={peer.name}
+        status={presence.tone === "idle" && peer.latestHandshakeAt ? "Без активности" : presence.label}
+        tone={presence.tone}
+      >
+        {fields}
+      </WireGuardDisclosure>
+    );
   };
 
   return (
@@ -828,6 +842,7 @@ function RelayDashboard({ relay, onDelete, onAgentToken }: {
 
             <WireGuardRoutingOverview
               health={selected.exitHealth}
+              compact={compact}
               now={now}
               preference={selected.exitPreference}
               pending={exitPreferencePending}

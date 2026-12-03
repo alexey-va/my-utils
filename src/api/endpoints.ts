@@ -63,10 +63,8 @@ export const apiEndpoints = {
       `/api/admin/wireguard/relays/${encodeURIComponent(relayId)}/peers/${encodeURIComponent(peerId)}/metrics`,
     network: {
       nodes: "/api/admin/network/v1/nodes",
-      actions: "/api/admin/network/v1/actions",
       jobs: "/api/admin/network/v1/jobs",
       job: (id: string) => `/api/admin/network/v1/jobs/${encodeURIComponent(id)}`,
-      activity: "/api/admin/network/v1/activity",
       doctor: "/api/admin/network/v1/doctor",
       cancelJob: (id: string) =>
         `/api/admin/network/v1/jobs/${encodeURIComponent(id)}/cancel`,

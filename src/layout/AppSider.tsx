@@ -2,7 +2,6 @@ import { useCallback, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Layout, Menu, Tooltip } from "antd";
 import {
-  HomeOutlined,
   LoginOutlined,
   LogoutOutlined,
   MenuFoldOutlined,
@@ -11,7 +10,7 @@ import {
 } from "@ant-design/icons";
 import { useMenu } from "@refinedev/core";
 import { APP_NAME } from "../config/appBranding";
-import { PATH_ACCOUNT, PATH_HOME, PATH_LOGIN } from "../config/paths";
+import { PATH_ACCOUNT, PATH_LOGIN } from "../config/paths";
 import { SIDER_EXPANDED_WIDTH, SIDER_RAIL_WIDTH } from "../config/sidebar";
 import { useConfirmLogout } from "../shared/hooks/useConfirmLogout";
 import { buildMenuRouteMap } from "../shared/utils/buildMenuRouteMap";
@@ -35,7 +34,6 @@ export default function AppSider({
   const [expanded, setExpanded] = useState(mobile);
   const location = useLocation();
   const navigate = useNavigate();
-  const onGrafanaTab = location.pathname === "/observability";
   const identity = useStoredUser();
   const locale = useAppLocale();
   const ru = locale === "ru";
@@ -99,17 +97,6 @@ export default function AppSider({
         </Menu>
 
         <div className="app-sider__footer">
-          {onGrafanaTab ? (
-            <SiderFooterButton
-              expanded={expanded}
-              icon={<HomeOutlined />}
-              label={ru ? "В приложение" : "Back to app"}
-              onClick={() => {
-                navigate(PATH_HOME);
-                onNavigate?.();
-              }}
-            />
-          ) : null}
           {identity ? (
             <SiderFooterButton
               expanded={expanded}

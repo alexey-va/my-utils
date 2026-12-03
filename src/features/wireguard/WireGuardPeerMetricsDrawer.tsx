@@ -222,6 +222,7 @@ export default function WireGuardPeerMetricsDrawer({ relayId, peer, onClose }: P
       onClose={onClose}
       title={peer ? `Трафик ${peer.name}` : "Трафик"}
       width="min(560px, 100vw)"
+      styles={{ wrapper: { transitionProperty: "transform, opacity" } }}
       destroyOnHidden
       className="wireguard-metrics-drawer"
     >

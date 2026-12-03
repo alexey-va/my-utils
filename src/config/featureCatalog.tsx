@@ -21,6 +21,7 @@ export type FeatureCatalogEntry = {
   label: string;
   labelRu?: string;
   icon: ReactNode;
+  hideFromMenu?: boolean;
   requiresAuth?: boolean;
   requiresAdmin?: boolean;
   index?: boolean;
@@ -62,6 +63,7 @@ export const featureCatalog: FeatureCatalogEntry[] = [
     label: "Agents",
     labelRu: "Агенты",
     icon: <MessageOutlined />,
+    hideFromMenu: true,
     requiresAdmin: true,
   },
   {
@@ -74,8 +76,7 @@ export const featureCatalog: FeatureCatalogEntry[] = [
   {
     id: "network",
     path: "/network",
-    label: "Server Gateway",
-    labelRu: "Серверный шлюз",
+    label: "RCNet",
     icon: <ApiOutlined />,
     requiresAdmin: true,
   },
@@ -92,6 +93,7 @@ export const featureCatalog: FeatureCatalogEntry[] = [
     label: "Temporal",
     icon: <ScheduleOutlined />,
     aliases: ["temporal"],
+    hideFromMenu: true,
     requiresAdmin: true,
   },
   {
@@ -100,6 +102,7 @@ export const featureCatalog: FeatureCatalogEntry[] = [
     label: "Admin panel",
     labelRu: "Администрирование",
     icon: <HomeOutlined />,
+    hideFromMenu: true,
     requiresAdmin: true,
   },
 ];
