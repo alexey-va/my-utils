@@ -32,6 +32,7 @@ export function buildApiUrl(path: string): string {
 type RefreshResult = "refreshed" | "expired" | "unavailable";
 
 let refreshPromise: Promise<RefreshResult> | null = null;
+let guestRefresh: AbortController | null = null;
 let cookieMutation: Promise<void> | null = null;
 
 const cookieMutationPaths = new Set<string>([
@@ -41,6 +42,20 @@ const cookieMutationPaths = new Set<string>([
   apiEndpoints.auth.credentials,
 ]);
 
+async function withAuthTimeout<T>(send: (controller: AbortController) => Promise<T>, signal?: AbortSignal | null) {
+  const controller = new AbortController();
+  const cancel = () => controller.abort(signal?.reason);
+  if (signal?.aborted) cancel();
+  else signal?.addEventListener("abort", cancel, { once: true });
+  const timeout = window.setTimeout(() => controller.abort(), 10_000);
+  try {
+    return await send(controller);
+  } finally {
+    window.clearTimeout(timeout);
+    signal?.removeEventListener("abort", cancel);
+  }
+}
+
 export function refreshSession(): Promise<RefreshResult> {
   return cookieMutation ? Promise.resolve("unavailable") : refreshAccessToken();
 }
@@ -48,15 +63,18 @@ export function refreshSession(): Promise<RefreshResult> {
 function refreshAccessToken(): Promise<RefreshResult> {
   if (!refreshPromise) {
     const session = getSessionSnapshot();
-    refreshPromise = (async () => {
+    refreshPromise = withAuthTimeout<RefreshResult>(async (controller) => {
+      const { signal } = controller;
+      if (!session.token) guestRefresh = controller;
       try {
         const response = await fetch(buildApiUrl(apiEndpoints.auth.refresh), {
           method: "POST",
           credentials: "include",
           cache: "no-store",
-          signal: AbortSignal.timeout(10_000),
+          signal,
         });
         const refreshed = response.ok ? (await response.json()) as LoginResponse : null;
+        if (signal.aborted) return "unavailable";
         const currentSession = getSessionSnapshot();
         if (currentSession !== session) {
           return currentSession.token ? "refreshed" : "expired";
@@ -73,7 +91,8 @@ function refreshAccessToken(): Promise<RefreshResult> {
       } catch {
         return "unavailable";
       }
-    })().finally(() => {
+    }).finally(() => {
+      guestRefresh = null;
       refreshPromise = null;
     });
   }
@@ -120,9 +139,10 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
     return request<T>(path, options);
   }
 
-  // Set-Cookie is applied by the browser even when a stale response is ignored in JavaScript.
-  const mutation = Promise.all([cookieMutation, refreshPromise]).then(
-    () => request<T>(path, options, true),
+  if (path === apiEndpoints.auth.login && !options.signal?.aborted) guestRefresh?.abort();
+  // Wait for earlier cookie writes, including a guest refresh whose headers already arrived.
+  const mutation = Promise.all([cookieMutation, refreshPromise]).then(() =>
+    withAuthTimeout(({ signal }) => request<T>(path, { ...options, signal }, true), options.signal),
   );
   const settled = mutation.then(() => undefined, () => undefined);
   cookieMutation = settled;

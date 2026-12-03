@@ -31,7 +31,9 @@ export const authProvider: AuthProvider = {
             : PATH_HOME,
       };
     } catch (err) {
-      const message = err instanceof ApiError ? err.message : "Login failed";
+      const message = err instanceof ApiError
+        ? err.message
+        : "Could not reach the server. Check your connection and try again.";
       return {
         success: false,
         error: { name: "Login failed", message },

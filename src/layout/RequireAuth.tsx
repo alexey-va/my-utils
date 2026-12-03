@@ -1,4 +1,4 @@
-import { Navigate, useLocation } from "react-router-dom";
+import { Navigate, createPath, useLocation } from "react-router-dom";
 import { useStoredUser } from "../auth/useStoredUser";
 import { loginPathWithRedirect } from "./authNavigation";
 
@@ -14,7 +14,7 @@ export default function RequireAuth({ children }: RequireAuthProps) {
   if (!user) {
     return (
       <Navigate
-        to={loginPathWithRedirect(location.pathname)}
+        to={loginPathWithRedirect(createPath(location))}
         replace
         state={{ authNotice: "Sign in to continue." }}
       />

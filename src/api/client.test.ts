@@ -25,22 +25,93 @@ const admin: AuthUser = {
 };
 
 describe("apiRequest", () => {
-  it("lets a pending refresh apply its cookie before a new sign-in", async () => {
-    let finishRefresh!: (response: Response) => void;
-    const pending = new Promise<Response>((resolve) => { finishRefresh = resolve; });
-    const fetch = vi.fn()
-      .mockReturnValueOnce(pending)
+  it("cancels a stalled guest restore as soon as the user signs in", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>()
+      .mockImplementationOnce((_url, init) => new Promise((_resolve, reject) => {
+        const signal = init?.signal;
+        signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+      }))
       .mockResolvedValueOnce(Response.json({ token: "new-sign-in", user: admin }));
     vi.stubGlobal("fetch", fetch);
 
     const restore = refreshSession();
     const login = apiRequest("/api/auth/login", { method: "POST", skipAuth: true });
+
+    expect(fetch.mock.calls[0][1]?.signal?.aborted).toBe(true);
+    await expect(restore).resolves.toBe("unavailable");
+    await expect(login).resolves.toMatchObject({ token: "new-sign-in" });
+    expect(fetch.mock.calls.map(([path]) => path)).toEqual(["/api/auth/refresh", "/api/auth/login"]);
+  });
+
+  it("waits for an aborted guest refresh body to settle and ignores its previous account", async () => {
+    let finishBody!: (body: unknown) => void;
+    const headersReceived = Response.json({});
+    const readBody = vi.spyOn(headersReceived, "json").mockImplementation(() =>
+      new Promise((resolve) => { finishBody = resolve; }),
+    );
+    const fetch = vi.fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(headersReceived)
+      .mockResolvedValueOnce(Response.json({ token: "new-sign-in", user: admin }));
+    vi.stubGlobal("fetch", fetch);
+
+    const restore = refreshSession();
+    await vi.waitFor(() => expect(readBody).toHaveBeenCalled());
+    const login = apiRequest("/api/auth/login", { method: "POST", skipAuth: true });
+    expect(fetch.mock.calls[0][1]?.signal?.aborted).toBe(true);
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    finishBody({ token: "previous-account", user: admin });
+    await expect(restore).resolves.toBe("unavailable");
+    expect(getSessionSnapshot().user).toBeNull();
+    await expect(login).resolves.toMatchObject({ token: "new-sign-in" });
+  });
+
+  it.each([
+    { path: "/api/auth/login", signedIn: true },
+    { path: "/api/auth/register", signedIn: false },
+  ])("preserves refresh order for $path when signedIn=$signedIn", async ({ path, signedIn }) => {
+    if (signedIn) storeSession(admin, "active-token");
+    let finishRefresh!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => { finishRefresh = resolve; });
+    const fetch = vi.fn<typeof globalThis.fetch>()
+      .mockReturnValueOnce(pending)
+      .mockResolvedValueOnce(Response.json({ token: "new-sign-in", user: admin }));
+    vi.stubGlobal("fetch", fetch);
+
+    const restore = refreshSession();
+    const mutation = apiRequest(path, { method: "POST", skipAuth: true });
+    expect(fetch.mock.calls[0][1]?.signal?.aborted).toBe(false);
     expect(fetch).toHaveBeenCalledTimes(1);
 
     finishRefresh(Response.json({ token: "refresh-token", user: admin }));
     await expect(restore).resolves.toBe("refreshed");
-    await expect(login).resolves.toMatchObject({ token: "new-sign-in" });
-    expect(fetch.mock.calls.map(([path]) => path)).toEqual(["/api/auth/refresh", "/api/auth/login"]);
+    await expect(mutation).resolves.toMatchObject({ token: "new-sign-in" });
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual(["/api/auth/refresh", path]);
+  });
+
+  it("aborts a stalled sign-in after ten seconds and releases the next attempt", async () => {
+    vi.useFakeTimers();
+    try {
+      const fetch = vi.fn<typeof globalThis.fetch>()
+        .mockImplementationOnce((_url, init) => new Promise((_resolve, reject) => {
+          const signal = init?.signal;
+          signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+        }))
+        .mockResolvedValueOnce(Response.json({ token: "new-sign-in", user: admin }));
+      vi.stubGlobal("fetch", fetch);
+      const options = { method: "POST", skipAuth: true };
+      const first = apiRequest("/api/auth/login", { ...options, signal: new AbortController().signal });
+      const failure = expect(first).rejects.toMatchObject({ name: "AbortError" });
+      const retry = apiRequest("/api/auth/login", options);
+
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect(fetch).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      await failure;
+      await expect(retry).resolves.toMatchObject({ token: "new-sign-in" });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("uses the server JSON message and keeps the raw response", async () => {

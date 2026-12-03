@@ -17,7 +17,10 @@ export default function Login() {
   const rawTo = searchParams.get(LOGIN_REDIRECT_QUERY);
   const redirectTo = rawTo || PATH_ADMIN;
   const identity = useStoredUser();
-  const { mutate: login, isPending, error, isError } = useLogin();
+  const { mutate: login, isPending, data, error } = useLogin({
+    mutationOptions: { networkMode: "always" },
+  });
+  const loginError = data?.error?.message ?? error?.message;
 
   if (identity) {
     return <Navigate to={identity.mustChangePassword ? PATH_ACCOUNT : redirectTo} replace />;
@@ -39,11 +42,11 @@ export default function Login() {
           <Form.Item name="password" label="Password" rules={[{ required: true }]}>
             <Input.Password autoComplete="current-password" size="large" />
           </Form.Item>
-          {isError ? (
+          {loginError ? (
             <Alert
               type="error"
               showIcon
-              message={error instanceof Error ? error.message : "Login failed"}
+              message={loginError}
               className="auth-panel__alert"
             />
           ) : null}

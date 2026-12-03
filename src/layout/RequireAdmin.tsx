@@ -1,4 +1,4 @@
-import { Navigate, useLocation } from "react-router-dom";
+import { Navigate, createPath, useLocation } from "react-router-dom";
 import { useStoredUser } from "../auth/useStoredUser";
 import { PATH_ACCOUNT, PATH_HOME } from "../config/paths";
 import { loginPathWithRedirect } from "./authNavigation";
@@ -14,7 +14,7 @@ export default function RequireAdmin({ children }: Props) {
   if (!user) {
     return (
       <Navigate
-        to={loginPathWithRedirect(location.pathname)}
+        to={loginPathWithRedirect(createPath(location))}
         replace
         state={{ authNotice: "Sign in with an administrator account to continue." }}
       />

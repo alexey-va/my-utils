@@ -1,16 +1,17 @@
 import { lazy, Suspense, useEffect, useState, type ComponentType, type ReactNode } from "react";
-import { Routes, Route, Navigate, useLocation } from "react-router-dom";
+import { Routes, Route, Navigate, Link, createPath, useLocation } from "react-router-dom";
 import { Button, Flex, Result, Spin } from "antd";
 import { refreshSession } from "../api/client";
-import { isLoggedIn, removeLegacySession } from "../auth/session";
+import { isLoggedIn, removeLegacySession, subscribeToSession } from "../auth/session";
+import LoginPage from "../features/auth/LoginPage";
 import { appFeatures } from "../config/features";
 import { PATH_ACCOUNT, PATH_LOGIN, PATH_REGISTER } from "../config/paths";
 import { useAppUpdates } from "../shared/hooks/useAppUpdates";
 import AuthNotice from "./AuthNotice";
+import { loginPathWithRedirect } from "./authNavigation";
 import RequireAuth from "./RequireAuth";
 import RequireAdmin from "./RequireAdmin";
 
-const LoginPage = lazy(() => import("../features/auth/LoginPage"));
 const RegisterPage = lazy(() => import("../features/auth/RegisterPage"));
 const AccountPage = lazy(() => import("../features/auth/AccountPage"));
 
@@ -57,8 +58,8 @@ function FeatureRoute({
 const RESUME_REFRESH_INTERVAL = 24 * 60 * 60 * 1000;
 
 export default function AppRoutes() {
-  const { pathname } = useLocation();
-  useAppUpdates(pathname);
+  const location = useLocation();
+  useAppUpdates(location.pathname);
   const [recovery, setRecovery] = useState<"pending" | "ready" | "unavailable">(
     () => isLoggedIn() ? "ready" : "pending",
   );
@@ -82,6 +83,12 @@ export default function AppRoutes() {
       });
     }
 
+    const unsubscribe = subscribeToSession(() => {
+      if (needsRecovery && isLoggedIn()) {
+        needsRecovery = false;
+        setRecovery("ready");
+      }
+    });
     recover();
 
     function refreshAfterResume() {
@@ -107,6 +114,7 @@ export default function AppRoutes() {
     window.addEventListener("online", refreshAfterResume);
     return () => {
       mounted = false;
+      unsubscribe();
       document.removeEventListener("visibilitychange", refreshAfterResume);
       window.removeEventListener("online", refreshAfterResume);
     };
@@ -126,6 +134,7 @@ export default function AppRoutes() {
           }}>
             Retry
           </Button>
+          <Link to={loginPathWithRedirect(createPath(location))}>Sign in</Link>
         </Flex>
       );
     }
@@ -175,7 +184,7 @@ export default function AppRoutes() {
               </Route>
             );
           })}
-          <Route path={PATH_LOGIN.replace(/^\//, "")} element={afterRecovery(<LoginPage />, true)} />
+          <Route path={PATH_LOGIN.replace(/^\//, "")} element={<LoginPage />} />
           <Route path={PATH_REGISTER.replace(/^\//, "")} element={afterRecovery(<RegisterPage />, true)} />
           <Route
             path={PATH_ACCOUNT.replace(/^\//, "")}
