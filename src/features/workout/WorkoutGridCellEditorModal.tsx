@@ -66,7 +66,7 @@ export default function WorkoutGridCellEditorModal({
       closable={!saving}
       keyboard={!saving}
       footer={null}
-      width={300}
+      width={360}
       centered
       destroyOnHidden
       maskClosable={!saving}

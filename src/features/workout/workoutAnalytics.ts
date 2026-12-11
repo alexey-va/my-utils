@@ -88,31 +88,6 @@ export function computeRowRecords(row: WorkoutGridRow): RowRecords {
   return { maxWeight, maxVolume, byDate };
 }
 
-export function heatmapLevel(value: number, min: number, max: number): number {
-  if (max <= min || value <= 0) {
-    return 0;
-  }
-  const t = (value - min) / (max - min);
-  return Math.min(5, Math.max(1, Math.ceil(t * 5)));
-}
-
-export function rowVolumeRange(row: WorkoutGridRow): { min: number; max: number } {
-  let min = Infinity;
-  let max = 0;
-  for (const cell of Object.values(row.cells)) {
-    if (!cell) {
-      continue;
-    }
-    const v = cellVolume(cell);
-    min = Math.min(min, v);
-    max = Math.max(max, v);
-  }
-  if (!Number.isFinite(min)) {
-    return { min: 0, max: 0 };
-  }
-  return { min, max };
-}
-
 export function filterPointsByPeriod(points: ProgressPoint[], period: ProgressPeriod): ProgressPoint[] {
   const weeks = periodToWeeks(period);
   if (weeks == null || points.length === 0) {

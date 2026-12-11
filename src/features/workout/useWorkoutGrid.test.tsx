@@ -19,6 +19,19 @@ const snapshot = (name: string): WorkoutSnapshot => ({
     rows: [{ exerciseId: "one", exerciseName: name, cells: {} }],
   },
 });
+const twoExerciseSnapshot = (firstDate: string): WorkoutSnapshot => {
+  const data = snapshot("First");
+  const cell = { weightKg: 20, setCount: 1, repsPerSet: 10, maxReps: 10, display: "20 × 10" };
+  data.exercises.push({ id: "two", name: "Second", muscleGroup: "chest" });
+  data.grid.dates = ["2026-01-01", "2026-04-02"];
+  data.grid.rows[0].cells[firstDate] = cell;
+  data.grid.rows.push({
+    exerciseId: "two",
+    exerciseName: "Second",
+    cells: { "2026-01-01": cell, "2026-04-02": cell },
+  });
+  return data;
+};
 const deferred = <T,>() => {
   let resolve!: (value: T) => void;
   let reject!: (reason: unknown) => void;
@@ -36,6 +49,40 @@ afterEach(() => {
 });
 
 describe("Workout snapshot lifecycle", () => {
+  it("skips an inactive default but preserves the user's choice across reloads", async () => {
+    vi.spyOn(apiClient, "get").mockResolvedValue(twoExerciseSnapshot("2026-01-01"));
+    const { result } = renderHook(useWorkoutGrid, { wrapper });
+    await waitFor(() => expect(result.current.selectedExerciseId).toBe("two"));
+    act(() => result.current.selectExercise("one"));
+    await act(async () => { await result.current.reload(); });
+    expect(result.current.selectedExerciseId).toBe("one");
+  });
+
+  it("keeps a backdated move visible only after the save succeeds", async () => {
+    vi.spyOn(apiClient, "get")
+      .mockResolvedValueOnce(twoExerciseSnapshot("2026-04-02"))
+      .mockResolvedValueOnce(twoExerciseSnapshot("2026-01-01"));
+    const pending = deferred<void>();
+    vi.spyOn(apiClient, "post")
+      .mockRejectedValueOnce(new ApiError(503, "Unavailable"))
+      .mockReturnValueOnce(pending.promise);
+    vi.spyOn(message, "error").mockImplementation(() => (() => {}) as never);
+    const { result } = renderHook(useWorkoutGrid, { wrapper });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    act(() => result.current.selectExercise("two"));
+    const move = () => result.current.moveEntry(
+      { exerciseId: "one", fromDate: "2026-04-02" }, "one", "2026-01-01",
+    );
+    await act(async () => { move(); });
+    expect(message.error).toHaveBeenCalledOnce();
+    expect(result.current.selectedExerciseId).toBe("two");
+    act(move);
+    expect(result.current.selectedExerciseId).toBe("two");
+    await act(async () => { pending.resolve(); });
+    expect(result.current.grid.rows[0].cells["2026-01-01"]).toBeDefined();
+    expect(result.current.selectedExerciseId).toBe("one");
+  });
+
   it("stops a stalled response body and recovers with a fresh request", async () => {
     vi.useFakeTimers();
     const fetch = vi.spyOn(globalThis, "fetch")

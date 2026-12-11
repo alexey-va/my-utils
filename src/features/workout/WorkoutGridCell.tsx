@@ -4,12 +4,12 @@ import type { WorkoutGridCellEditorSession } from "./workoutGridDnD";
 import { useWorkoutLocale } from "./workoutLocale";
 
 export type WorkoutGridFilledCellProps = {
+  afterBreak?: boolean;
   exerciseId: string;
   date: string;
   exerciseName: string;
   dateLabel: string;
   cell: WorkoutCell;
-  cellClass: string;
   tooltip: string;
   isDragSource: boolean;
   suppressOpen?: boolean;
@@ -20,12 +20,12 @@ export type WorkoutGridFilledCellProps = {
 };
 
 export default function WorkoutGridFilledCell({
+  afterBreak,
   exerciseId,
   date,
   exerciseName,
   dateLabel,
   cell,
-  cellClass,
   tooltip,
   isDragSource,
   suppressOpen,
@@ -61,16 +61,12 @@ export default function WorkoutGridFilledCell({
     });
   };
 
-  const cellClasses = [
-    cellClass,
-    isDragSource ? "workout-grid__cell--drag-source" : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
-
   return (
     <td
-      className={cellClasses}
+      className={isDragSource
+        ? "workout-grid__cell workout-grid__cell--drag-source"
+        : "workout-grid__cell workout-grid__cell--filled"}
+      data-after-break={afterBreak || undefined}
       data-workout-grid-drop
       data-exercise-id={exerciseId}
       data-date={date}
@@ -93,6 +89,7 @@ export default function WorkoutGridFilledCell({
 }
 
 export type WorkoutGridEmptyCellProps = {
+  afterBreak?: boolean;
   exerciseId: string;
   date: string;
   exerciseName: string;
@@ -105,6 +102,7 @@ export type WorkoutGridEmptyCellProps = {
 };
 
 export function WorkoutGridEmptyCell({
+  afterBreak,
   exerciseId,
   date,
   exerciseName,
@@ -135,6 +133,7 @@ export function WorkoutGridEmptyCell({
   return (
     <td
       className="workout-grid__cell workout-grid__cell--empty"
+      data-after-break={afterBreak || undefined}
       data-workout-grid-drop
       data-exercise-id={exerciseId}
       data-date={date}

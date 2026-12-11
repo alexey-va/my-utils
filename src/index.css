@@ -1673,38 +1673,21 @@ textarea.generator-output {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   gap: 8px 16px;
   margin-bottom: 8px;
 }
 
-.workout-grid__title {
-  margin: 0;
+.workout-grid__head .workout-grid__toggle {
+  height: 32px;
+  padding-inline: 10px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
-.workout-grid__legend {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 11px;
-  color: var(--text-muted);
-}
-
-.workout-grid__legend-label {
-  margin-right: 4px;
-  font-weight: 600;
+.workout-grid__current-break {
   color: var(--linear-ink-secondary);
-}
-
-.workout-grid__legend-swatch {
-  width: 14px;
-  height: 14px;
-  border-radius: 3px;
-  border: 1px solid var(--border-subtle);
-}
-
-.workout-grid__legend-hint {
-  margin-left: 4px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .workout-grid__scroll {
@@ -1754,7 +1737,6 @@ textarea.generator-output {
 
 .workout-grid__th--date {
   min-width: 72px;
-  max-width: 88px;
 }
 
 .workout-grid__th--active {
@@ -1766,6 +1748,41 @@ textarea.generator-output {
   display: block;
   line-height: 1.25;
   white-space: nowrap;
+}
+
+.workout-grid__table [data-after-break] {
+  border-left: 1px dashed var(--linear-ink-quaternary);
+}
+
+.workout-grid__break {
+  display: block;
+  margin-bottom: 3px;
+  color: var(--linear-ink-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.workout-grid__show-date {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-block: -6px;
+  padding: 6px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 1.25;
+  white-space: nowrap;
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+.workout-grid__show-date:hover {
+  text-decoration-style: solid;
 }
 
 .workout-grid__exercise {
@@ -1825,7 +1842,6 @@ textarea.generator-output {
   position: relative;
   padding: 0;
   min-width: 72px;
-  max-width: 88px;
   height: 36px;
   border-right: 1px solid color-mix(in srgb, var(--border-subtle) 65%, transparent);
   border-bottom: 1px solid color-mix(in srgb, var(--border-subtle) 65%, transparent);
@@ -1847,8 +1863,18 @@ textarea.generator-output {
   cursor: grabbing;
 }
 
+.workout-grid__cell--filled,
+.workout-grid__drag-ghost-cell,
+.workout-grid__drag-slot-cell {
+  color: var(--linear-ink);
+  background: color-mix(in srgb, var(--linear-ink) 12%, var(--linear-surface-1));
+  background-clip: padding-box;
+  font-variant-numeric: tabular-nums;
+}
+
+.workout-grid__cell--empty,
 .workout-grid__cell--drag-source {
-  background: color-mix(in srgb, var(--linear-surface-2) 40%, var(--linear-surface-1)) !important;
+  background: var(--linear-surface-1);
 }
 
 .workout-grid__cell--drag-source .workout-grid__cell-inner {
@@ -1859,7 +1885,7 @@ textarea.generator-output {
   content: "";
   position: absolute;
   inset: 0;
-  border: 1px dashed color-mix(in srgb, #38bdf8 55%, transparent);
+  border: 1px dashed var(--linear-primary-hover);
   pointer-events: none;
 }
 
@@ -1884,7 +1910,8 @@ textarea.generator-output {
   opacity: 0.45;
 }
 
-.workout-grid__drag-ghost-cell {
+.workout-grid__drag-ghost-cell,
+.workout-grid__drag-slot-cell {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1896,18 +1923,22 @@ textarea.generator-output {
   padding: 0;
   border: none;
   border-radius: 4px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   line-height: 1.25;
   overflow: hidden;
+}
+
+.workout-grid__drag-ghost-cell {
   box-shadow:
     0 14px 36px rgb(0 0 0 / 42%),
-    0 0 0 1px color-mix(in srgb, #38bdf8 50%, transparent);
+    0 0 0 1px var(--linear-primary-hover);
   cursor: grabbing;
 }
 
-.workout-grid__drag-ghost-label {
-  padding: 4px 6px;
+.workout-grid__drag-ghost-label,
+.workout-grid__drag-slot-label {
+  padding: 4px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1926,23 +1957,8 @@ textarea.generator-output {
 }
 
 .workout-grid__drag-slot-cell {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  width: 100%;
-  height: 100%;
-  min-width: 0;
-  max-width: none;
-  padding: 0;
-  border: none;
-  border-radius: 4px;
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 1.25;
-  overflow: hidden;
   opacity: 0.85;
-  outline: 2px solid color-mix(in srgb, #38bdf8 75%, transparent);
+  outline: 2px solid var(--linear-primary-hover);
   outline-offset: -2px;
   animation: workout-grid-slot-in 0.18s ease-out;
 }
@@ -1957,32 +1973,21 @@ textarea.generator-output {
   }
 }
 
-.workout-grid__drag-slot-label {
-  padding: 4px 6px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .workout-grid__cell-btn {
   display: block;
   width: 100%;
+  min-width: max-content;
   height: 100%;
-  padding: 4px 6px;
+  padding: 4px;
   border: none;
   background: transparent;
-  font-size: 11px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
   line-height: 1.25;
   font-weight: 600;
   color: inherit;
   cursor: pointer;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.workout-grid__cell--empty {
-  background: color-mix(in srgb, var(--linear-surface-2) 35%, var(--linear-surface-1));
 }
 
 .workout-grid__cell-empty-btn {
@@ -2000,37 +2005,8 @@ textarea.generator-output {
   background: color-mix(in srgb, var(--linear-surface-2) 55%, transparent);
 }
 
-.workout-grid__cell--level-0 {
-  background: color-mix(in srgb, var(--linear-surface-2) 35%, var(--linear-surface-1));
-}
-
-.workout-grid__cell--level-1 {
-  background: color-mix(in srgb, #22c55e 22%, var(--linear-surface-2));
-  color: #bbf7d0;
-}
-
-.workout-grid__cell--level-2 {
-  background: color-mix(in srgb, #22c55e 34%, var(--linear-surface-2));
-  color: #86efac;
-}
-
-.workout-grid__cell--level-3 {
-  background: color-mix(in srgb, #16a34a 42%, var(--linear-surface-2));
-  color: #4ade80;
-}
-
-.workout-grid__cell--level-4 {
-  background: color-mix(in srgb, #15803d 52%, var(--linear-surface-2));
-  color: #dcfce7;
-}
-
-.workout-grid__cell--level-5 {
-  background: color-mix(in srgb, #166534 62%, var(--linear-surface-2));
-  color: #ecfccb;
-}
-
 .workout-grid__cell-btn:hover {
-  filter: brightness(1.08);
+  background: color-mix(in srgb, var(--linear-ink) 6%, transparent);
 }
 
 .workout-grid__cell-modal-wrap .ant-modal-mask {
@@ -2039,12 +2015,13 @@ textarea.generator-output {
 
 .workout-grid__cell-modal .ant-modal-header {
   margin-bottom: 0;
-  padding: 14px 16px 8px;
+  padding: 14px 52px 8px 16px;
 }
 
 .workout-grid__cell-modal .ant-modal-title {
   font-size: 13px;
   line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 
 .workout-grid__cell-modal .ant-modal-body {
@@ -2071,7 +2048,7 @@ textarea.generator-output {
 }
 
 .workout-grid__cell-popover-weight {
-  width: 88px;
+  flex: 0 0 132px;
 }
 
 .workout-grid__cell-popover-reps {
@@ -2085,9 +2062,25 @@ textarea.generator-output {
   justify-content: flex-end;
 }
 
-.workout-grid__legend-interaction {
-  margin-left: 8px;
-  opacity: 0.85;
+@media (max-width: 700px) {
+  .workout-grid__head {
+    gap: 6px 12px;
+  }
+
+  .workout-grid__head .workout-grid__toggle {
+    height: 36px;
+  }
+
+  .workout-grid__exercise,
+  .workout-grid__th--exercise {
+    min-width: clamp(110px, 36vw, 156px);
+    max-width: clamp(110px, 36vw, 156px);
+  }
+
+  .workout-grid__exercise-name {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 
 .workout-progress__empty {

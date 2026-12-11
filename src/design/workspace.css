@@ -878,9 +878,6 @@ html {
     flex: 0 1 auto;
     justify-content: flex-start;
   }
-  .workout-grid__legend {
-    flex-wrap: wrap;
-  }
   .workout-error {
     align-items: flex-start;
     flex-direction: column;

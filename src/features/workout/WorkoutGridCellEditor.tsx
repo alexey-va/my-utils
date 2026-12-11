@@ -34,7 +34,8 @@ export default function WorkoutGridCellEditor({
           precision={2}
           size="small"
           value={weightKg}
-          addonAfter={t("common.kg")}
+          suffix={t("common.kg")}
+          aria-label={t("entry.weightKg")}
           onChange={(value) =>
             onWeightChange(Math.max(0.25, Math.round((value ?? 0.25) * 4) / 4))
           }
@@ -48,6 +49,7 @@ export default function WorkoutGridCellEditor({
         <Input
           disabled={saving}
           className="workout-grid__cell-popover-reps"
+          aria-label={t("entry.repsPerSet")}
           size="small"
           value={repsPattern}
           placeholder="10/10/9/9"

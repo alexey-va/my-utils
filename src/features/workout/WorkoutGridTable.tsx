@@ -1,12 +1,9 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Empty } from "antd";
+import { EyeInvisibleOutlined, EyeOutlined } from "@ant-design/icons";
+import { Button, Empty } from "antd";
+import dayjs from "dayjs";
 import type { Exercise, UpsertWorkoutEntryRequest, WorkoutGrid, WorkoutGridRow } from "../../api/types";
-import {
-  cellVolume,
-  heatmapLevel,
-  lastSessionForRow,
-  rowVolumeRange,
-} from "./workoutAnalytics";
+import { cellVolume } from "./workoutAnalytics";
 import {
   MUSCLE_GROUP_COLORS,
   MUSCLE_GROUPS,
@@ -26,7 +23,7 @@ import {
 } from "./workoutGridDnD";
 import { upsertRequestFromCell, upsertRequestFromValues } from "./workoutEntryPayload";
 import { repsPatternFromCell } from "./workoutSetReps";
-import { sortGridDatesOldestFirst } from "./workoutGridMutations";
+import { INACTIVE_EXERCISE_DAYS, workoutBreakDays, workoutGridActivity } from "./workoutGridActivity";
 import { useWorkoutLocale } from "./workoutLocale";
 
 type Props = {
@@ -43,10 +40,6 @@ type Props = {
   onUpdateCell: (payload: UpsertWorkoutEntryRequest) => void | Promise<void>;
   onDeleteCell?: (exerciseId: string, date: string) => void | Promise<unknown>;
 };
-
-function columnHasActivity(rows: WorkoutGridRow[], date: string): boolean {
-  return rows.some((row) => row.cells[date] != null);
-}
 
 const MUSCLE_GROUP_ORDER = new Map<MuscleGroup, number>(
   MUSCLE_GROUPS.map((group, index) => [group, index]),
@@ -98,10 +91,7 @@ function WorkoutGridTable({
   onDeleteCell,
 }: Props) {
   const { formatDate, locale, t } = useWorkoutLocale();
-  const formatHeaderDate = useCallback(
-    (iso: string) => formatDate(iso, { weekday: "short", day: "numeric", month: "short" }),
-    [formatDate],
-  );
+  const [showInactive, setShowInactive] = useState(false);
   const [activeDrag, setActiveDrag] = useState<WorkoutGridActiveDrag | null>(null);
   const [dragPointer, setDragPointer] = useState({ x: 0, y: 0 });
   const [dragHoverTarget, setDragHoverTarget] = useState<{
@@ -115,7 +105,6 @@ function WorkoutGridTable({
   const pendingDragRef = useRef<{
     payload: WorkoutGridDragPayload;
     display: string;
-    previewHeatClass: string;
     clientX: number;
     clientY: number;
   } | null>(null);
@@ -124,10 +113,11 @@ function WorkoutGridTable({
   const didInitialScrollRef = useRef(false);
   const prevDatesLenRef = useRef(0);
 
-  const displayDates = useMemo(
-    () => sortGridDatesOldestFirst(grid.dates),
-    [grid.dates],
+  const { columns, latestDate, lastDateByExercise, inactiveIds } = useMemo(
+    () => workoutGridActivity(grid),
+    [grid],
   );
+  const currentBreak = workoutBreakDays(latestDate, dayjs().format("YYYY-MM-DD"));
 
   const muscleByExerciseId = useMemo(
     () =>
@@ -140,40 +130,44 @@ function WorkoutGridTable({
     [exercises],
   );
 
-  const rowMeta = useMemo(
-    () =>
-      sortRowsByMuscleGroup(
-        grid.rows.map((row) => {
-          const range = rowVolumeRange(row);
-          const muscleGroup = muscleByExerciseId.get(row.exerciseId) ?? "other";
-          return { row, range, muscleGroup };
-        }),
-      ),
-    [grid.rows, muscleByExerciseId],
+  const compactRows = useMemo(
+    () => grid.rows.filter((row) => row.exerciseId === selectedExerciseId || !inactiveIds.has(row.exerciseId)),
+    [grid.rows, inactiveIds, selectedExerciseId],
   );
-
-  const activeDates = useMemo(() => {
-    const map = new Map<string, boolean>();
-    for (const date of displayDates) {
-      map.set(date, columnHasActivity(grid.rows, date));
-    }
-    return map;
-  }, [displayDates, grid.rows]);
+  const hiddenCount = grid.rows.length - compactRows.length;
+  const visibleRows = showInactive ? grid.rows : compactRows;
+  const rowMeta = useMemo(() => sortRowsByMuscleGroup(
+    visibleRows.map((row) => {
+      const lastDate = lastDateByExercise.get(row.exerciseId);
+      const lastSession = lastDate ? row.cells[lastDate] : undefined;
+      return {
+        row,
+        muscleGroup: muscleByExerciseId.get(row.exerciseId) ?? "other",
+        defaultWeightKg: lastSession?.weightKg ?? 20,
+        defaultRepsPattern: lastSession ? repsPatternFromCell(lastSession) : "10",
+      };
+    }),
+  ), [visibleRows, lastDateByExercise, muscleByExerciseId]);
+  const displayColumns = useMemo(() => columns.map((column) => ({
+    ...column,
+    dateLabel: formatDate(column.date, { weekday: "short", day: "numeric", month: "short" }),
+    hiddenOnly: column.active && !visibleRows.some((row) => row.cells[column.date]),
+  })), [columns, formatDate, visibleRows]);
 
   useLayoutEffect(() => {
     const el = scrollRef.current;
-    if (!el || loading || displayDates.length === 0) {
+    if (!el || loading || columns.length === 0) {
       return;
     }
 
-    const grew = displayDates.length > prevDatesLenRef.current;
+    const grew = columns.length > prevDatesLenRef.current;
     const initial = !didInitialScrollRef.current;
     if (initial || grew) {
       el.scrollLeft = el.scrollWidth - el.clientWidth;
       didInitialScrollRef.current = true;
     }
-    prevDatesLenRef.current = displayDates.length;
-  }, [displayDates, loading]);
+    prevDatesLenRef.current = columns.length;
+  }, [columns, loading]);
 
   const clearDrag = useCallback(() => {
     setActiveDrag(null);
@@ -200,7 +194,6 @@ function WorkoutGridTable({
     (
       payload: WorkoutGridDragPayload,
       display: string,
-      previewClass: string,
       clientX: number,
       clientY: number,
     ) => {
@@ -214,7 +207,6 @@ function WorkoutGridTable({
       setActiveDrag({
         payload,
         display,
-        previewClass,
         grabOffsetX: clientX - sourceRect.left,
         grabOffsetY: clientY - sourceRect.top,
         cellWidth: sourceRect.width,
@@ -258,7 +250,6 @@ function WorkoutGridTable({
     (
       payload: WorkoutGridDragPayload,
       display: string,
-      previewHeatClass: string,
       clientX: number,
       clientY: number,
     ) => {
@@ -268,7 +259,6 @@ function WorkoutGridTable({
       pendingDragRef.current = {
         payload,
         display,
-        previewHeatClass,
         clientX,
         clientY,
       };
@@ -294,13 +284,7 @@ function WorkoutGridTable({
       }
       pendingDragRef.current = null;
       setPendingDrag(false);
-      beginDrag(
-        pending.payload,
-        pending.display,
-        pending.previewHeatClass,
-        clientX,
-        clientY,
-      );
+      beginDrag(pending.payload, pending.display, clientX, clientY);
       updateDragPointer(clientX, clientY, pending.payload);
     };
 
@@ -484,45 +468,61 @@ function WorkoutGridTable({
         onSave={handleEditorSave}
         onDelete={onDeleteCell ? handleEditorDelete : undefined}
       />
-      <div className="workout-grid__head">
-        <h3 className="workout-shell__label workout-grid__title">{t("grid.title")}</h3>
-        <div className="workout-grid__legend" aria-label={t("grid.volumeLegend")}>
-          <span className="workout-grid__legend-label">{t("common.volume")}</span>
-          <span className="workout-grid__legend-swatch workout-grid__cell--level-0" aria-hidden />
-          <span className="workout-grid__legend-swatch workout-grid__cell--level-1" aria-hidden />
-          <span className="workout-grid__legend-swatch workout-grid__cell--level-2" aria-hidden />
-          <span className="workout-grid__legend-swatch workout-grid__cell--level-3" aria-hidden />
-          <span className="workout-grid__legend-swatch workout-grid__cell--level-4" aria-hidden />
-          <span className="workout-grid__legend-swatch workout-grid__cell--level-5" aria-hidden />
-          <span className="workout-grid__legend-hint">{t("grid.lowHigh")}</span>
-          <span className="workout-grid__legend-hint workout-grid__legend-interaction">
-            {t("grid.dragEdit")}
-          </span>
+      {(hiddenCount > 0 || currentBreak > 0) && (
+        <div className="workout-grid__head">
+          {hiddenCount > 0 && (
+            <Button
+              size="small"
+              className="workout-grid__toggle"
+              icon={showInactive ? <EyeInvisibleOutlined /> : <EyeOutlined />}
+              aria-expanded={showInactive}
+              title={t("grid.inactiveHint", { days: INACTIVE_EXERCISE_DAYS })}
+              onClick={() => setShowInactive((shown) => !shown)}
+            >
+              {t(showInactive ? "grid.hideInactive" : "grid.showInactive", { count: hiddenCount })}
+            </Button>
+          )}
+          {currentBreak > 0 && (
+            <span className="workout-grid__current-break">{t("grid.currentBreak", { count: currentBreak })}</span>
+          )}
         </div>
-      </div>
+      )}
       <div className="workout-grid__scroll" ref={scrollRef}>
-        <table className="workout-grid__table">
+        <table className="workout-grid__table" aria-label={t("grid.title")}>
           <thead>
             <tr>
               <th className="workout-grid__th workout-grid__th--exercise">
                 {t("grid.exercise")}
               </th>
-              {displayDates.map((date) => (
+              {displayColumns.map(({ date, dateLabel, active, breakDays, hiddenOnly }) => (
                 <th
                   key={date}
-                  className={
-                    activeDates.get(date)
-                      ? "workout-grid__th workout-grid__th--date workout-grid__th--active"
-                      : "workout-grid__th workout-grid__th--date"
-                  }
+                  className={`workout-grid__th workout-grid__th--date${active ? " workout-grid__th--active" : ""}`}
+                  data-after-break={breakDays > 0 || undefined}
                 >
-                  <span className="workout-grid__th-date">{formatHeaderDate(date)}</span>
+                  {breakDays > 0 && (
+                    <span className="workout-grid__break">{t("grid.break", { count: breakDays })}</span>
+                  )}
+                  {hiddenOnly ? (
+                    <button
+                      type="button"
+                      className="workout-grid__show-date"
+                      title={t("grid.showDate", { date: dateLabel })}
+                      aria-label={t("grid.showDate", { date: dateLabel })}
+                      onClick={() => setShowInactive(true)}
+                    >
+                      <EyeInvisibleOutlined />
+                      {formatDate(date, { day: "numeric", month: "short" })}
+                    </button>
+                  ) : (
+                    <span className="workout-grid__th-date">{dateLabel}</span>
+                  )}
                 </th>
               ))}
             </tr>
           </thead>
           <tbody>
-            {rowMeta.map(({ row, range, muscleGroup }) => {
+            {rowMeta.map(({ row, muscleGroup, defaultWeightKg, defaultRepsPattern }) => {
               const isSelected = row.exerciseId === selectedExerciseId;
               const groupColor = MUSCLE_GROUP_COLORS[muscleGroup];
 
@@ -547,20 +547,14 @@ function WorkoutGridTable({
                       </span>
                     </button>
                   </th>
-                  {displayDates.map((date) => {
+                  {displayColumns.map(({ date, dateLabel, breakDays }) => {
                     const cell = row.cells[date];
-                    const lastSession = lastSessionForRow(row, displayDates);
-                    const defaultWeightKg = lastSession?.weightKg ?? 20;
-                    const defaultRepsPattern = lastSession
-                      ? repsPatternFromCell(lastSession)
-                      : "10";
-
-                    const dateLabel = formatHeaderDate(date);
 
                     if (!cell) {
                       return (
                         <WorkoutGridEmptyCell
                           key={date}
+                          afterBreak={breakDays > 0}
                           exerciseId={row.exerciseId}
                           date={date}
                           exerciseName={row.exerciseName}
@@ -574,16 +568,11 @@ function WorkoutGridTable({
                       );
                     }
 
-                    const volume = cellVolume(cell);
-                    const level = heatmapLevel(volume, range.min, range.max);
-                    const heatClass = `workout-grid__cell--level-${level}`;
-                    const cellClass = `workout-grid__cell ${heatClass}`;
-
                     const tooltip = [
                       row.exerciseName,
-                      formatHeaderDate(date),
+                      dateLabel,
                       cell.display,
-                      t("grid.kgVolume", { value: volume }),
+                      t("grid.kgVolume", { value: cellVolume(cell) }),
                     ].join(" · ");
 
                     const isDragSource =
@@ -593,12 +582,12 @@ function WorkoutGridTable({
                     return (
                       <WorkoutFilledCell
                         key={date}
+                        afterBreak={breakDays > 0}
                         exerciseId={row.exerciseId}
                         date={date}
                         exerciseName={row.exerciseName}
                         dateLabel={dateLabel}
                         cell={cell}
-                        cellClass={cellClass}
                         tooltip={tooltip}
                         isDragSource={isDragSource}
                         suppressOpen={suppressEditorOpen}
@@ -609,7 +598,6 @@ function WorkoutGridTable({
                           queueDrag(
                             { exerciseId: row.exerciseId, fromDate: date },
                             cell.display,
-                            heatClass,
                             clientX,
                             clientY,
                           )

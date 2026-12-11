@@ -62,7 +62,7 @@ export default function WorkoutGridDragPreview({
             height: slotRect.height,
           }}
         >
-          <div className={`workout-grid__drag-slot-cell ${drag.previewClass}`}>
+          <div className="workout-grid__drag-slot-cell">
             <span className="workout-grid__drag-slot-label">{drag.display}</span>
           </div>
         </div>
@@ -79,7 +79,7 @@ export default function WorkoutGridDragPreview({
           transform: `translate3d(${ghostX}px, ${ghostY}px, 0)`,
         }}
       >
-        <div className={`workout-grid__drag-ghost-cell ${drag.previewClass}`}>
+        <div className="workout-grid__drag-ghost-cell">
           <span className="workout-grid__drag-ghost-label">{drag.display}</span>
         </div>
       </div>

@@ -10,7 +10,6 @@ export type WorkoutGridDragPayload = {
 export type WorkoutGridActiveDrag = {
   payload: WorkoutGridDragPayload;
   display: string;
-  previewClass: string;
   grabOffsetX: number;
   grabOffsetY: number;
   cellWidth: number;

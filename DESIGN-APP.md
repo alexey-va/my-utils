@@ -21,6 +21,10 @@ marketing reference.
 
 ## Composition
 
+Omit subtitles by default. Keep a second line only when it changes a decision,
+explains an unfamiliar action or helps recover from an error. Never restate a
+heading, button or visible status.
+
 Use the selected palette with legible neutral text, 1px borders and
 independent surfaces. Avoid nested cards, decorative gradients, giant shadows
 and arbitrary component colors. Chart labels, grids and tooltips must use CSS

@@ -11,6 +11,7 @@ import type {
   WorkoutSnapshot,
 } from "../../api/types";
 import { sortGridDatesOldestFirst } from "./workoutGridMutations";
+import { workoutGridActivity } from "./workoutGridActivity";
 import { invalidateWorkoutProgress } from "./workoutProgressCache";
 import { useWorkoutLocale } from "./workoutLocale";
 
@@ -42,11 +43,12 @@ export function useWorkoutGrid() {
         dates: sortGridDatesOldestFirst(snapshot.grid.dates),
         rows: snapshot.grid.rows,
       });
-      selectExercise((current) =>
-        snapshot.exercises.some((e) => e.id === current)
-          ? current
-          : snapshot.exercises[0]?.id,
-      );
+      selectExercise((current) => {
+        if (snapshot.exercises.some((e) => e.id === current)) return current;
+        const { inactiveIds } = workoutGridActivity(snapshot.grid);
+        return snapshot.exercises.find((e) => !inactiveIds.has(e.id))?.id
+          ?? snapshot.exercises[0]?.id;
+      });
     } catch (err) {
       if (generation === readGeneration.current) {
         setError(
@@ -169,9 +171,11 @@ export function useWorkoutGrid() {
       };
       void write(() =>
         apiClient.post<void>(apiEndpoints.workouts.moveEntry, payload),
-      ).catch(() => {
-        /* write reports errors. */
-      });
+      )
+        .then(() => selectExercise(toExerciseId))
+        .catch(() => {
+          /* write reports errors. */
+        });
     },
     [grid, write, t],
   );
