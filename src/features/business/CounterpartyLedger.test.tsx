@@ -20,6 +20,37 @@ function ledger(overrides: Partial<ReturnType<typeof businessTestWorkspace>["cou
   return { payer, onOpen, onChanged };
 }
 
+describe("Payer balances", () => {
+  it("pairs each amount with its own label and keeps an advance separate from the remainder", () => {
+    ledger({ invoicedMinor: 120000, paidMinor: 70000, outstandingMinor: 50000, advanceMinor: 20000, unreviewedCount: 0 });
+    for (const [label, amount, kind] of [
+      ["Выставлено", "1 200 ₽", "invoiced"], ["Оплачено", "700 ₽", "paid"],
+      ["К оплате", "500 ₽", "outstanding"], ["Аванс", "200 ₽", "advance"],
+    ] as const) {
+      const value = screen.getByText(amount);
+      expect(value).toHaveClass(`business-payer-value--${kind}`);
+      expect(within(value.closest<HTMLElement>('[role="cell"]')!).getByText(label)).toBeInTheDocument();
+    }
+  });
+
+  it("keeps a zero balance quiet even when a document is missing", () => {
+    ledger({ paidMinor: 123456, outstandingMinor: 0, unreviewedCount: 0, previousPeriodDocuments: { invoice: true, act: false } });
+    expect(screen.getByText("Октябрь 2026: нет акта")).toBeInTheDocument();
+    const zeros = screen.getAllByText("0 ₽");
+    expect(zeros).toHaveLength(2);
+    for (const zero of zeros) expect(zero).toHaveClass("business-muted");
+    expect(screen.queryByText("Не сверено")).not.toBeInTheDocument();
+  });
+
+  it("does not present an unverified remainder as a confirmed payment due", () => {
+    ledger();
+    expect(screen.getAllByText("Не сверено")).toHaveLength(2);
+    expect(screen.queryByText("К оплате")).not.toBeInTheDocument();
+    const cell = screen.getByText("Без подтверждения оплаты").closest<HTMLElement>('[role="cell"]')!;
+    expect(within(cell).getByText("1 234,56 ₽")).toHaveClass("business-muted");
+  });
+});
+
 describe("Previous-month document attention", () => {
   it.each([
     [{ invoice: false, act: false }, "Октябрь 2026: нет счёта и акта"],

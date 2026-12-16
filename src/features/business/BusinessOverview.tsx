@@ -90,16 +90,28 @@ export function GroupContracts({ group, previousPeriod, onOpen }: { group: Tenan
   </section>;
 }
 
+const payerAmountLabels = { invoiced: "Выставлено", paid: "Оплачено", outstanding: "К оплате", advance: "Аванс" };
+
+function PayerAmount({ kind, amount, pending }: { kind: keyof typeof payerAmountLabels; amount: number | null; pending?: boolean }) {
+  const valueClass = amount && !pending ? `business-payer-value business-payer-value--${kind}` : "business-muted";
+  return <div className="business-money-cell" role="cell">
+    <span className="business-payer-label" aria-hidden="true">{pending ? "Остаток" : payerAmountLabels[kind]}</span>
+    <span className={valueClass}>{amount === null ? "Не сверено" : formatMoney(amount)}</span>
+    {pending && <span className="business-cell-note">Без подтверждения оплаты</span>}
+  </div>;
+}
+
 export function CounterpartyLedger({ rows, onOpen, previousPeriod, refreshKey = 0, refreshing = false, onChanged = () => undefined }: { rows: PayerRow[]; onOpen: (id: string) => void; previousPeriod?: string; refreshKey?: number; refreshing?: boolean; onChanged?: () => void }) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const historyId = useId();
   if (!rows.length) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Плательщики не найдены. Измените поиск или выберите другой период." />;
   return <div className="business-ledger" role="table" aria-label="Плательщики">
-    <div className="business-ledger__head business-payer-grid" role="row">
-      <span role="columnheader">Плательщик</span><span role="columnheader">Выставлено</span><span role="columnheader">Оплачено</span><span role="columnheader">Остаток</span><span role="columnheader">Аванс</span><span role="columnheader" className="business-sr-only">Открыть</span>
+    <div className="business-sr-only" role="row">
+      <span role="columnheader">Плательщик</span><span role="columnheader">Выставлено</span><span role="columnheader">Оплачено по счетам</span><span role="columnheader">Остаток</span><span role="columnheader">Аванс</span><span role="columnheader">Открыть</span>
     </div>
     {rows.map(row => {
       const group = "members" in row;
+      const noPaymentEvidence = row.unreviewedCount > 0 && row.paidMinor === 0;
       const missingDocuments = group
         ? previousPeriod && row.members.some(member => missingPreviousDocuments(member, previousPeriod)) && `Не хватает документов за ${formatPeriod(previousPeriod).toLocaleLowerCase("ru")}`
         : missingPreviousDocuments(row, previousPeriod);
@@ -109,10 +121,10 @@ export function CounterpartyLedger({ rows, onOpen, previousPeriod, refreshKey = 
         <span className="business-payer-monogram" aria-hidden="true">{row.name.replace(/^(ООО|ИП|АО)\s*[«"]?/i, "").slice(0, 2).toUpperCase()}</span>
         <div><button className="business-text-button business-payer-title" onClick={() => onOpen(row.id)}>{row.name}</button><span className="business-cell-note">{description} · счетов: {row.invoiceCount}</span>{!group && row.inactive && <span className="business-cell-note business-inactive-label">Неактивен</span>}{missingDocuments && <span className="business-period-warning"><ExclamationCircleOutlined aria-hidden="true" />{missingDocuments}</span>}<button type="button" className="business-history-toggle" aria-label={`Краткая история ${row.name}`} aria-expanded={expandedId === row.id} aria-controls={`${historyId}-${row.id}`} onClick={() => setExpandedId(value => value === row.id ? null : row.id)}><DownOutlined aria-hidden="true" />Краткая история</button></div>
       </div>
-      <div className="business-money-cell" role="cell"><span className="business-mobile-label">Выставлено</span>{formatMoney(row.invoicedMinor)}</div>
-      <div className="business-money-cell" role="cell"><span className="business-mobile-label">Оплачено</span>{row.unreviewedCount > 0 && row.paidMinor === 0 ? <span className="business-muted">Не сверено</span> : formatMoney(row.paidMinor)}</div>
-      <div className="business-money-cell" role="cell"><span className="business-mobile-label">Остаток</span>{formatMoney(row.outstandingMinor)}{row.unreviewedCount > 0 && <span className="business-cell-note">Без подтверждения оплаты</span>}</div>
-      <div className="business-money-cell" role="cell"><span className="business-mobile-label">Аванс</span>{row.unreviewedCount > 0 && row.paidMinor === 0 && row.advanceMinor === 0 ? <span className="business-muted">Не сверено</span> : formatMoney(row.advanceMinor)}</div>
+      <PayerAmount kind="invoiced" amount={row.invoicedMinor} />
+      <PayerAmount kind="paid" amount={noPaymentEvidence ? null : row.paidMinor} />
+      <PayerAmount kind="outstanding" amount={row.outstandingMinor} pending={row.unreviewedCount > 0} />
+      <PayerAmount kind="advance" amount={noPaymentEvidence && row.advanceMinor === 0 ? null : row.advanceMinor} />
       <div className="business-row-arrow" role="cell"><Button type="text" icon={<ArrowRightOutlined />} aria-label={`Открыть ${row.name}`} onClick={() => onOpen(row.id)} /></div>
     </div>{expandedId === row.id && <div className="business-inline-history" role="row" id={`${historyId}-${row.id}`}><div role="cell" aria-colspan={6}><CounterpartyHistory counterpartyId={row.id} refreshKey={refreshKey} />{!group && typeof row.inactive === "boolean" && <CounterpartyActivity counterparty={row} refreshing={refreshing} onChanged={onChanged} />}</div></div>}</Fragment>;
     })}
