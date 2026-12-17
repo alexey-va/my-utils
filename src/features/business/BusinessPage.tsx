@@ -1,3 +1,4 @@
+import { useBusinessAutoRefresh } from "./useBusinessAutoRefresh";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Alert, Button, ConfigProvider, Input, Pagination, Select, Skeleton, Switch, message } from "antd";
@@ -7,6 +8,7 @@ import PageLayout from "../../shared/components/PageLayout";
 import AppPanel from "../../shared/components/AppPanel";
 import { fetchBusinessWorkspace } from "./api";
 import { BusinessOverview, CounterpartyLedger, GroupContracts } from "./BusinessOverview";
+import { CounterpartyHistory } from "./CounterpartyHistory";
 import { CounterpartyActivity } from "./CounterpartyActivity";
 import { InvoiceLedger, PaymentLedger } from "./BusinessLedgers";
 import { InvoiceDetailDrawer, PaymentDetailDrawer } from "./BusinessDetails";
@@ -66,6 +68,7 @@ export default function BusinessPage() {
   const otherPeriods = [...new Set(result?.data.periods ?? [])].filter(value => !accountingPeriods.includes(value)).sort().reverse();
   const requiresAllocation = workspace ? amountRequiringAllocation(workspace.summary) : 0;
   const reload = () => setRevision(value => value + 1);
+  useBusinessAutoRefresh(!loading && !createOpen && !bankOpen && !reconciliationOpen, reload);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -146,6 +149,9 @@ export default function BusinessPage() {
       {requiresAllocation > 0 && <div className="business-review-strip"><InfoCircleOutlined /><p><strong>{formatMoney(requiresAllocation)} требуют распределения.</strong> Авансы учтены отдельно и не входят в эту сумму.</p><Button type="link" onClick={() => changeScope({ view: "payments" })}>Распределить</Button></div>}
       {group && <GroupContracts group={group} previousPeriod={workspace.previousPeriod} onOpen={id => changeScope({ payer: id })} />}
       {payer && <details className="business-payer-details"><summary>{parentGroup ? "Реквизиты, контакты и статус" : "Реквизиты и контакты"}</summary><dl className="business-details"><div><dt>ИНН</dt><dd>{payer.inn || "Не указан"}</dd></div>{payer.address && <div><dt>Адрес</dt><dd>{payer.address}</dd></div>}{contacts?.map((contact, index) => <div key={index}><dt>Email {contact.confirmed ? "" : "(не подтверждён)"}</dt><dd>{contact.email}{contact.note && <span className="business-cell-note">{contact.note}</span>}</dd></div>)}</dl>{parentGroup && typeof payer.inactive === "boolean" && <CounterpartyActivity counterparty={payer} refreshing={loading} onChanged={reload} />}</details>}
+      {selectedPayer && view === "invoices" && <CounterpartyHistory key={scope} coverageOnly counterpartyId={counterpartyId}
+        refreshKey={revision} allPeriods={period === "all" ? workspace : undefined}
+        initialYear={period === "all" ? undefined : Number(period.slice(0, 4))} onOpenInvoice={setDetailInvoice} />}
       <AppPanel className="business-register">
         <div className="business-register__toolbar">
           <nav className="business-view-tabs" aria-label="Разделы бизнеса">
@@ -165,7 +171,7 @@ export default function BusinessPage() {
         </div>}
         {view === "payments" && <div className="business-payments-summary"><div><span>{period === "all" ? "Поступило за месяцы учёта" : "Поступило за выбранный период"}</span><strong>{paymentsKnown ? formatMoney(workspace.summary.receivedMinor) : "Нет данных"}</strong><span className="business-cash-periods">{period === "all" ? accountingPeriodLabel || "Месяцы учёта пока не заданы" : formatPeriod(period)}</span>{workspace.summary.historicalReceivedMinor > 0 && <span className="business-cash-history">Поступления до начала учёта за {period === "all" ? accountingPeriodLabel || "выбранные месяцы" : formatPeriod(period).toLocaleLowerCase("ru")}: {formatMoney(workspace.summary.historicalReceivedMinor)}. Не входят в текущие поступления.</span>}</div><div><span>Требует распределения</span><strong>{paymentsKnown ? formatMoney(requiresAllocation) : "Нет данных"}</strong><span className="business-cash-periods">За все периоды</span></div><div><span>Аванс</span><strong>{paymentsKnown ? formatMoney(workspace.summary.advanceMinor) : "Нет данных"}</strong><span className="business-cash-periods">За все периоды</span></div></div>}
         <div aria-busy={loading}>
-          {view === "payers" && <CounterpartyLedger key={scope} rows={rows.payers.slice(offset, offset + PAGE_SIZE)} previousPeriod={workspace.previousPeriod} refreshKey={revision} refreshing={loading} onChanged={reload} onOpen={id => changeScope({ payer: id, view: "invoices", period: "all" })} />}
+          {view === "payers" && <CounterpartyLedger key={scope} onOpenInvoice={setDetailInvoice} rows={rows.payers.slice(offset, offset + PAGE_SIZE)} previousPeriod={workspace.previousPeriod} refreshKey={revision} refreshing={loading} onChanged={reload} onOpen={id => changeScope({ payer: id, view: "invoices", period: "all" })} />}
           {view === "invoices" && <InvoiceLedger rows={rows.invoices.slice(offset, offset + PAGE_SIZE)} counterparties={workspace.counterparties} groupNames={groupNames} emptyText={pendingOnly ? "По выбранным условиям нет неоплаченных счетов без отметки об отправке." : undefined} onOpen={id => setDetailInvoice(workspace.invoices.find(item => item.id === id) ?? null)} />}
           {view === "payments" && <PaymentLedger rows={rows.payments.slice(offset, offset + PAGE_SIZE)} invoices={workspace.invoices} onOpen={id => setDetailPayment(workspace.payments.find(item => item.id === id) ?? null)} />}
         </div>

@@ -1,3 +1,4 @@
+import { useBusinessAutoRefresh } from "./useBusinessAutoRefresh";
 import { useEffect, useState } from "react";
 import { Alert, Button, Drawer, Empty, Form, Input, Popconfirm, Select, Skeleton, message } from "antd";
 import { ApiError } from "../../api/errors";
@@ -13,6 +14,7 @@ function useDetailWorkspace(open: boolean) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
+  useBusinessAutoRefresh(open && !loading, () => setRevision(value => value + 1));
   useEffect(() => {
     if (!open) return;
     const controller = new AbortController();

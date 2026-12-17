@@ -52,6 +52,10 @@ it("shows one searchable balance and opens combined history and each legal payer
   }
   fireEvent.click(directory.getByRole("button", { name: `Краткая история ${group.name}` }));
   expect(within(await screen.findByRole("region", { name: "Последние счета" })).getAllByRole("listitem")).toHaveLength(3);
+  const timeline = within(screen.getByRole("region", { name: "Периоды счетов" }));
+  expect(timeline.getAllByRole("button", { name: /Открыть счёт/ })).toHaveLength(3);
+  for (const member of names.slice(0, 3)) expect(timeline.getByText(member)).toBeInTheDocument();
+  expect(timeline.queryByText(names[3])).not.toBeInTheDocument();
   expect(within(screen.getByRole("region", { name: "Последние поступления" })).getByText(names[1])).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Отметить неактивным" })).not.toBeInTheDocument();
 

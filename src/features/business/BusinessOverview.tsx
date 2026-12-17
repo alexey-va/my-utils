@@ -6,7 +6,7 @@ import { CounterpartyHistory } from "./CounterpartyHistory";
 import PaymentPushControl from "./PaymentPushControl";
 import { formatDate, formatMoney, formatPeriod, invoiceStatusLabels, monthBounds } from "./format";
 import type { PayerRow, TenantGroupRow } from "./payerRows";
-import type { BusinessBank, BusinessCounterpartyView, BusinessSummary, InvoiceStatus } from "./types";
+import type { BusinessBank, BusinessCounterpartyView, BusinessInvoiceView, BusinessSummary, InvoiceStatus } from "./types";
 
 export function InvoiceStatusLabel({ status }: { status: InvoiceStatus }) {
   return <span className={`business-status business-status--${status}`}><span aria-hidden="true" />{invoiceStatusLabels[status]}</span>;
@@ -101,7 +101,7 @@ function PayerAmount({ kind, amount, pending }: { kind: keyof typeof payerAmount
   </div>;
 }
 
-export function CounterpartyLedger({ rows, onOpen, previousPeriod, refreshKey = 0, refreshing = false, onChanged = () => undefined }: { rows: PayerRow[]; onOpen: (id: string) => void; previousPeriod?: string; refreshKey?: number; refreshing?: boolean; onChanged?: () => void }) {
+export function CounterpartyLedger({ rows, onOpen, onOpenInvoice, previousPeriod, refreshKey = 0, refreshing = false, onChanged = () => undefined }: { rows: PayerRow[]; onOpen: (id: string) => void; onOpenInvoice?: (invoice: BusinessInvoiceView) => void; previousPeriod?: string; refreshKey?: number; refreshing?: boolean; onChanged?: () => void }) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const historyId = useId();
   if (!rows.length) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Плательщики не найдены. Измените поиск или выберите другой период." />;
@@ -126,7 +126,7 @@ export function CounterpartyLedger({ rows, onOpen, previousPeriod, refreshKey = 
       <PayerAmount kind="outstanding" amount={row.outstandingMinor} pending={row.unreviewedCount > 0} />
       <PayerAmount kind="advance" amount={noPaymentEvidence && row.advanceMinor === 0 ? null : row.advanceMinor} />
       <div className="business-row-arrow" role="cell"><Button type="text" icon={<ArrowRightOutlined />} aria-label={`Открыть ${row.name}`} onClick={() => onOpen(row.id)} /></div>
-    </div>{expandedId === row.id && <div className="business-inline-history" role="row" id={`${historyId}-${row.id}`}><div role="cell" aria-colspan={6}><CounterpartyHistory counterpartyId={row.id} refreshKey={refreshKey} />{!group && typeof row.inactive === "boolean" && <CounterpartyActivity counterparty={row} refreshing={refreshing} onChanged={onChanged} />}</div></div>}</Fragment>;
+    </div>{expandedId === row.id && <div className="business-inline-history" role="row" id={`${historyId}-${row.id}`}><div role="cell" aria-colspan={6}><CounterpartyHistory counterpartyId={row.id} refreshKey={refreshKey} onOpenInvoice={onOpenInvoice} />{!group && typeof row.inactive === "boolean" && <CounterpartyActivity counterparty={row} refreshing={refreshing} onChanged={onChanged} />}</div></div>}</Fragment>;
     })}
   </div>;
 }

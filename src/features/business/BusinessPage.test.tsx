@@ -17,6 +17,55 @@ afterEach(() => { cleanup(); vi.clearAllMocks(); });
 function page(path = "/business?period=2026-10") { return render(<MemoryRouter initialEntries={[path]}><BusinessPage /></MemoryRouter>); }
 
 describe("Business workspace", () => {
+  it("opens an exact archived revision and keeps the current balance separate on the payer timeline", async () => {
+    const data = businessTestWorkspace();
+    data.invoices[0] = { ...data.invoices[0], periodStart: "2030-02-01", periodEnd: "2030-08-31", status: "partial", outstandingMinor: 12000 };
+    data.invoices[1] = { ...data.invoices[1], number: "101", period: "2030-08", periodStart: "2030-08-01", periodEnd: "2030-08-31" };
+    data.invoices.push({ ...data.invoices[0], id: "unrelated", number: "999", counterpartyId: "another-payer" });
+    api.fetch.mockResolvedValue(data);
+    page("/business?payer=payer-1");
+    const timeline = within(await screen.findByRole("region", { name: "Периоды счетов" }));
+    expect(api.fetch).toHaveBeenCalledTimes(1);
+    expect(timeline.getByRole("button", { name: /^Открыть счёт № 101/ })).toHaveTextContent("01.02.2030 — 31.08.2030");
+    expect(timeline.getByText("Остаток 120 ₽")).toBeInTheDocument();
+    expect(timeline.queryByText("№ 999")).not.toBeInTheDocument();
+    expect(timeline.queryByRole("button", { name: /архивный счёт/ })).not.toBeInTheDocument();
+    fireEvent.click(timeline.getByRole("button", { name: "Показать архив (1)" }));
+    fireEvent.click(timeline.getByRole("button", { name: /^Открыть архивный счёт № 101/ }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByText("Август 2030")).toBeInTheDocument();
+    expect(dialog.getByText(/не учитывается в суммах к оплате/)).toBeInTheDocument();
+  });
+
+  it("shows all service periods even under a monthly filter and does not draw unconfirmed requests", async () => {
+    const data = businessTestWorkspace();
+    data.invoices.push({ ...data.invoices[0], id: "pending", number: "102", provider: "tochka", providerState: "unknown" });
+    data.invoices[1] = { ...data.invoices[1], periodStart: "2025-11-01", periodEnd: "2025-11-30" };
+    api.fetch.mockImplementation(async (period: string) => period === "all" ? data : { ...data, invoices: [] });
+    page("/business?payer=payer-1&period=2026-10");
+    const timeline = within(await screen.findByRole("region", { name: "Периоды счетов" }));
+    expect(api.fetch).toHaveBeenCalledWith("all", "payer-1", expect.any(AbortSignal));
+    expect(timeline.getByRole("button", { name: /Открыть счёт № 101/ }).querySelector(".business-coverage__bar")).toBeTruthy();
+    expect(timeline.getByRole("button", { name: /Открыть запрос № 102/ }).querySelector(".business-coverage__bar")).toBeNull();
+    fireEvent.change(timeline.getByRole("combobox", { name: "Год на диаграмме" }), { target: { value: "2025" } });
+    expect(timeline.getByText(/За 2025 год есть только архивные счета/)).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Период" })).toHaveValue("2026-10");
+  });
+
+  it("picks up a sent mark on return without collapsing the archive", async () => {
+    const data = businessTestWorkspace();
+    api.fetch.mockResolvedValueOnce(data);
+    page("/business?payer=payer-1");
+    const timeline = within(await screen.findByRole("region", { name: "Периоды счетов" }));
+    fireEvent.click(timeline.getByRole("button", { name: "Показать архив (1)" }));
+    expect(timeline.queryByText(/Отправлен/)).toBeNull();
+    const sent = { sentAt: "2026-10-12T09:00:00Z", channel: "email", recipient: "test@example.com" };
+    api.fetch.mockResolvedValueOnce({ ...data, invoices: [{ ...data.invoices[0], notification: sent }, data.invoices[1]] });
+    fireEvent.focus(window);
+    expect(await timeline.findByText("Отправлен 12.10")).toBeInTheDocument();
+    expect(timeline.getByRole("button", { name: "Скрыть архив (1)" })).toBeInTheDocument();
+  });
+
   it("shows the full service range on current invoices and in archived invoice details", async () => {
     const data = businessTestWorkspace();
     const serviceRange = { period: "2030-02", periodStart: "2030-02-01", periodEnd: "2030-08-31" };

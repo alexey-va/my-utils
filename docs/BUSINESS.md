@@ -11,6 +11,21 @@ unconfirmed balances and global advances alongside the selected period's charges
 and invoice payments. Narrow layouts turn ledger rows into readable records. Payer selection
 opens all-period history; the URL retains period, payer and selected view.
 Invoice creation, reconciliation and bank connection use focused drawers.
+
+The payer invoice view and expanded history share a yearly service timeline.
+Each row opens the exact invoice version. The timeline includes the whole
+payer or group across periods, independent of filters on the ledger below.
+Bars span the inclusive service dates, falling back to the billing month only
+when both dates are absent. Requests without confirmed issuance have no bar.
+Archived versions are separate and collapsed by default. The balance always comes from invoice allocations. A partial invoice normally
+shows a separate monetary split. A calendar gap is labelled as an archive
+reconciliation only when the allocated transfers, invoice reference, dates,
+contract, itemised amounts and archived ranges agree. It never writes an
+allocation. Unreviewed amounts remain distinct from missing payments.
+
+Visible business pages and open invoice/payment details refetch on focus,
+visibility restoration, reconnect and every minute. The service timeline
+shows the recorded sent date only when an invoice notification exists.
 The initial overview includes all periods. A single period picker reflects explicit
 month URLs and groups current accounting months (`accountingPeriods`) and months
 with only archived documents. The same picker returns to all periods.

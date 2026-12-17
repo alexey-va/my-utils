@@ -5,6 +5,8 @@ describe("Business invoice periods", () => {
   it("keeps monthly labels and shows the full actual range for cumulative invoices", () => {
     expect(formatInvoicePeriod({ period: "2030-02", periodStart: "2030-02-01", periodEnd: "2030-08-31" })).toBe("01.02.2030 — 31.08.2030");
     expect(formatInvoicePeriod({ period: "2030-10", periodStart: "2030-10-01", periodEnd: "2030-10-31" })).toBe("Октябрь 2030");
+    expect(formatInvoicePeriod({ period: "2030-10", periodStart: "2030-09-11", periodEnd: "2030-09-30" })).toBe("11.09.2030 — 30.09.2030");
+    expect(formatInvoicePeriod({ period: "2030-10", periodStart: "2030-09-01", periodEnd: "2030-09-30" })).toBe("Сентябрь 2030");
     expect(formatInvoicePeriod({ period: "2030-10", periodStart: "", periodEnd: "" })).toBe("Октябрь 2030");
   });
 });

@@ -31,10 +31,12 @@ export const formatPeriod = (period: string): string => {
   return label[0].toUpperCase() + label.slice(1);
 };
 export const formatInvoicePeriod = (invoice: Pick<BusinessInvoice, "period" | "periodStart" | "periodEnd">): string => {
-  if (invoice.periodStart && invoice.periodEnd && invoice.periodStart.slice(0, 7) !== invoice.periodEnd.slice(0, 7)) {
-    return `${formatDate(invoice.periodStart)} — ${formatDate(invoice.periodEnd)}`;
-  }
-  return formatPeriod(invoice.period);
+  const { periodStart: from, periodEnd: to } = invoice;
+  if (!from && !to) return formatPeriod(invoice.period);
+  if (!from || !to || from > to) return "Период не указан";
+  const month = monthBounds(from.slice(0, 7));
+  if (from === month.from && to === month.to) return formatPeriod(from.slice(0, 7));
+  return from === to ? formatDate(from) : `${formatDate(from)} — ${formatDate(to)}`;
 };
 export function parseMoneyMinor(value: string): number | null {
   const normalized = value.trim().replace(/\s/g, "").replace(",", ".");
