@@ -90,6 +90,27 @@ describe("Topology data", () => {
     const [route] = networkRoutes({ ...snapshot, links: [entry, { ...game, state: "degraded" }] }, now);
     expect(routeState(route)).toBe("degraded");
     expect(selectHop(route, null).link?.id).toBe("game");
+    const [partial, unknown] = networkRoutes({ ...snapshot, links: [game] }, now);
+    expect(routeState(partial)).toBe("partial");
+    expect(routeState(unknown)).toBe("unknown");
+    expect(routeState(partial, unknown)).toBe("partial");
+    expect(routeState(route, unknown)).toBe("degraded");
+  });
+
+  it("allows 240 seconds only for the rate-limited Plan health check", () => {
+    const health = { ...game, id: "plan-link-plan-health" };
+    expect(linkState(health, now + 240_000, true)).toBe("ok");
+    expect(linkState(health, now + 240_001, true)).toBe("stale");
+    expect(linkState({ ...health, state: "unknown" }, now + 180_000, true)).toBe("unknown");
+    expect(linkState({ ...health, state: "stale" }, now + 180_000, true)).toBe("stale");
+    expect(linkState({ ...health, id: "plan-link-plan-login" }, now + 90_001, true)).toBe("stale");
+    expect(linkState({ ...health, id: "nginx-plan-link" }, now + 90_001, true)).toBe("stale");
+    const data = { ...snapshot, links: [entry, health] };
+    const state = (sample: NetworkTopology, time: number) => networkRoutes(sample, time)[0].hops[2].link?.state;
+    expect(state(data, now + 90_000)).toBe("ok");
+    expect(state(data, now + 90_001)).toBe("stale");
+    expect(state({ ...data, generated_at: at(150) }, now + 150_000)).toBe("stale");
+    expect(state({ ...data, generated_at: at(150), observed_at: at(150) }, now + 150_000)).toBe("ok");
   });
 });
 
@@ -201,6 +222,83 @@ describe("RCNet network map", () => {
     expect(screen.getByRole("region", { name: "Выбранный участок" })).toHaveTextContent("75,1 мс");
   });
 
+  it("keeps the Plan deep link in Monitoring and distinguishes unmonitored Website steps", async () => {
+    load.mockResolvedValueOnce({
+      ...snapshot,
+      nodes: [...snapshot.nodes, { ...snapshot.nodes[2], id: "vote", label: "Голоса" }],
+      routes: [
+        { ...snapshot.routes[0], id: "portal", label: "Портал" },
+        { ...snapshot.routes[0], id: "metrics", label: "Метрики" },
+        { ...snapshot.routes[1], id: "plan", label: "Статистика Plan" },
+        { id: "votes", label: "Голосования", detail: "Рейтинги", steps: ["outside", "edge", "vote"] },
+      ],
+      links: [entry, game, { ...tunnel, state: "down", detail: "HTTP 403" }, {
+        ...game, id: "unobserved", to: "vote", state: "unknown", observed_at: null,
+        history: [], rtt_ms: null, probe: "Без активной пробы",
+      }],
+    });
+    open("&route=plan&link=ssh");
+    const nav = within(await screen.findByRole("navigation", { name: "Маршруты" }));
+    const monitoring = nav.getByRole("button", { name: /Сбой.*Мониторинг/ });
+    expect(monitoring).toHaveAttribute("aria-current", "true");
+    expect(screen.getByLabelText("Адрес")).toHaveTextContent("route=plan&link=ssh");
+    const variants = within(screen.getByRole("group", { name: "Варианты маршрута" }));
+    const plan = variants.getByRole("button", { name: /Сбой.*Plan/ });
+    expect(plan).toHaveAttribute("aria-pressed", "true");
+    expect(plan).toHaveTextContent(/^Plan$/);
+    expect(screen.getByText("HTTP 403")).toBeVisible();
+    fireEvent.click(nav.getByRole("button", { name: /Проверено частично.*Сайт/ }));
+    expect(variants.getAllByRole("button").map((button) => button.textContent)).toEqual(["Портал", "Голосования"]);
+    expect(variants.getByRole("button", { name: /В норме.*Портал/ })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(variants.getByRole("button", { name: /Проверено частично.*Голосования/ }));
+    expect(screen.getByText(/Проверено 1 из 2 участков/)).toBeVisible();
+    const diagram = screen.getByRole("group", { name: "Схема маршрута Голосования" });
+    expect(diagram.querySelector(".network-link-reading")).toHaveAttribute("data-state", "ok");
+    expect(within(diagram).getByRole("button", { name: /Голоса.*Нет данных/ })).toHaveAttribute("data-state", "unknown");
+    fireEvent.click(monitoring);
+    expect(screen.getByLabelText("Адрес")).toHaveTextContent("route=plan");
+  });
+
+  it("opens the new Plan health probe from a saved login link, even when another step failed", async () => {
+    load.mockResolvedValueOnce({
+      ...snapshot,
+      nodes: [...snapshot.nodes, { ...snapshot.nodes[2], id: "plan-health", label: "Plan" }],
+      routes: [{ id: "plan", label: "Plan", detail: "Статистика игроков", steps: ["outside", "edge", "plan-health"] }],
+      links: [{ ...entry, state: "down" }, {
+        ...game, id: "plan-link-plan-health", to: "plan-health", probe: "HTTPS · Plan /v1/whoami",
+        observed_at: at(-150), detail: "Проверка Plan", history: [
+          { at: at(-690), rtt_ms: 71, loss_pct: null },
+          { at: at(-330), rtt_ms: 73, loss_pct: null },
+          { at: at(-150), rtt_ms: 75.1, loss_pct: null },
+        ],
+      }],
+    });
+    open("&route=plan&link=plan-link-plan-login");
+    const inspector = await screen.findByRole("region", { name: "Выбранный участок" });
+    expect(inspector).toHaveTextContent("Проверка Plan");
+    expect(inspector).toHaveTextContent("В норме");
+    expect(inspector).toHaveTextContent("75,1 мс");
+    const chart = within(inspector).getByRole("slider", { name: "Отклик за 15 мин" });
+    expect(chart.querySelectorAll("circle")).toHaveLength(3);
+    expect(chart.querySelectorAll("g line")).toHaveLength(1);
+  });
+
+  it("distinguishes one three-request ICMP outage from the share lost over the whole window", async () => {
+    load.mockResolvedValueOnce({ ...snapshot, links: [{
+      ...entry, sent: 90, received: 83, state: "degraded", loss_pct: 7.78,
+      history: [{ at: at(-60), rtt_ms: null, loss_pct: 100 }, { at: at(0), rtt_ms: 5.2, loss_pct: 0 }],
+    }, game, tunnel] });
+    open();
+    const inspector = within(await screen.findByRole("region", { name: "Выбранный участок" }));
+    const loss = inspector.getByRole("slider", { name: "Потери по замерам" });
+    fireEvent.keyDown(loss, { key: "Home" });
+    expect(loss.getAttribute("aria-valuetext")).toContain("100%");
+    expect(inspector.getByText("7,78%")).toBeVisible();
+    const hint = inspector.getByText(/3 из 3 ICMP-запросов/);
+    expect(hint).toHaveTextContent(/100%.*без ответа.*Итог за 15 мин.*7 из 90/);
+    expect(hint).toHaveTextContent("По ICMP нельзя определить потери игровых пакетов");
+  });
+
   it("retains actual full loss on failed probes without claiming a zero ping", async () => {
     load.mockResolvedValueOnce({ ...snapshot, links: [
       { ...entry, state: "down", rtt_ms: null, loss_pct: 100, received: 0 }, game, tunnel,
@@ -249,6 +347,25 @@ describe("RCNet network map", () => {
     expect(diagram).not.toHaveTextContent(/0%|0 мс/);
     expect(screen.queryByRole("slider")).not.toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Выбранный участок" })).not.toHaveTextContent(/0%|0 мс/);
+  });
+
+  it.each(["offline", "unchanged"])("expires Plan after 90 seconds of %s snapshots", async (mode) => {
+    vi.useFakeTimers();
+    const data = {
+      ...snapshot,
+      routes: [{ ...snapshot.routes[0], id: "plan", label: "Plan" }],
+      links: [entry, { ...game, id: "plan-link-plan-health", probe: "HTTPS · Plan /v1/whoami" }],
+    };
+    load.mockResolvedValue(data);
+    if (mode === "offline") load.mockResolvedValueOnce(data).mockRejectedValue(new Error("offline"));
+    open("&route=plan&link=plan-link-plan-health");
+    await act(async () => {});
+    const inspector = screen.getByRole("region", { name: "Выбранный участок" });
+    expect(inspector).toHaveTextContent("В норме");
+    await act(async () => { await vi.advanceTimersByTimeAsync(95_000); });
+    expect(load).toHaveBeenCalledTimes(4);
+    expect(inspector).toHaveTextContent("Данные устарели");
+    expect(inspector).not.toHaveTextContent("75,1 мс");
   });
 
   it("ages the last result after failed polls and drops it when admin access is revoked", async () => {

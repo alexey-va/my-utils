@@ -7,7 +7,10 @@ import NetworkDiagram from "./NetworkDiagram";
 import ProbeHistory from "./ProbeHistory";
 import { useTopology } from "./useTopology";
 import { lastSeenLabel, lastSeenTime } from "./utils";
-import { isIcmp, metric, networkRoutes, routeGroups, routeState, selectHop, stateLabel, type Hop, type Route } from "./topology";
+import {
+  isIcmp, metric, networkRoutes, planHealthId, routeGroups, routeState, selectHop, snapshotMaxAgeMs, stateLabel,
+  type Hop, type Route,
+} from "./topology";
 import type { NetworkTopology, TopologyLink } from "./types";
 import "./topology.css";
 
@@ -17,13 +20,12 @@ function MeasuredAt({ value, now }: { value: string | null; now: number }) {
   const date = new Date(at);
   return (
     <time dateTime={value ?? undefined} title={date.toLocaleString("ru-RU")}>
-      {now - at > 90_000 ? lastSeenLabel(at, now) : date.toLocaleTimeString("ru-RU")}
+      {now - at > snapshotMaxAgeMs ? lastSeenLabel(at, now) : date.toLocaleTimeString("ru-RU")}
     </time>
   );
 }
 
-function RouteLabel({ route, label = route.label }: { route: Route; label?: string }) {
-  const state = routeState(route);
+function RouteLabel({ state, label }: { state: keyof typeof stateLabel; label: string }) {
   return <span className="network-route-label" data-state={state}>
     <span className="network-signal" role="img" aria-label={stateLabel[state]} />
     {label}
@@ -37,7 +39,7 @@ function Readings({ link, data }: { link: TopologyLink; data: NetworkTopology })
     samples: link.history ?? [],
     end: Date.parse(data.generated_at),
     windowSeconds: data.window_seconds,
-    interval: data.interval_seconds,
+    interval: link.id === planHealthId ? 180 : data.interval_seconds,
   };
   const fresh = link.state !== "unknown" && link.state !== "stale";
   const hasRtt = link.history?.some((point) => point.rtt_ms !== null);
@@ -84,6 +86,13 @@ function Inspector({ route, selected, data, now, showNetwork }: {
           Нажмите на карточку сервера, чтобы посмотреть результат его проверки.
         </p>}
         {link.detail && <p className="network-inspector__probe">{link.detail}</p>}
+        {isIcmp(link) && link.sent > 0 && link.state !== "unknown" && link.state !== "stale" && (
+          <p className="network-inspector__loss">
+            Точка на 100% означает, что 3 из 3 ICMP-запросов остались без ответа.
+            {" "}Итог за {metric(data.window_seconds / 60, " мин")} — доля запросов без ответа ({link.sent - link.received} из {link.sent}).
+            {" "}По ICMP нельзя определить потери игровых пакетов.
+          </p>
+        )}
         <details>
           <summary>Как проверяем</summary>
           <p>{link.probe}</p>
@@ -102,6 +111,7 @@ export default function NetworkMap() {
   const active = routes.find((route) => route.id === params.get("route")) ?? routes[0];
   const groups = routeGroups(routes);
   const current = groups.find((group) => group.routes.includes(active));
+  const checked = active?.hops.filter((hop) => hop.link?.state === "ok").length;
   const linkId = params.get("link");
   const overview = active?.hops.some((hop) => hop.network?.id === linkId)
     ? routes.find((route) => route.id === "nodes") : undefined;
@@ -147,7 +157,7 @@ export default function NetworkMap() {
                 <button key={group.routes[0].id} type="button" aria-current={current === group ? "true" : undefined}
                   title={group.routes.map((route) => route.label + " · " + stateLabel[routeState(route)]).join("\n")}
                   onClick={() => select(group.target)}>
-                  <RouteLabel route={group.target} label={group.label} />{current === group && <RightOutlined aria-hidden />}
+                  <RouteLabel state={group.state} label={group.label} />{current === group && <RightOutlined aria-hidden />}
                 </button>
               ))}
             </div>
@@ -158,9 +168,12 @@ export default function NetworkMap() {
               <Select className="network-map__picker" aria-label="Маршрут" value={current.routes[0].id}
                 onChange={(id) => select(groups.find((group) => group.routes[0].id === id)!.target)}
                 options={groups.map((group) => ({
-                  value: group.routes[0].id, label: <RouteLabel route={group.target} label={group.label} />,
+                  value: group.routes[0].id, label: <RouteLabel state={group.state} label={group.label} />,
                 }))} />
-              <span className="network-map__address">{active.detail}</span>
+              <span className="network-map__address">
+                {active.detail}
+                {routeState(active) === "partial" && <> · Проверено {checked} из {active.hops.length - 1} участков</>}
+              </span>
               <span className="network-map__freshness" title={`Обновление каждые ${data.interval_seconds} с`}>
                 {data.observed_at && <span>Замер </span>}<MeasuredAt value={data.observed_at} now={now} />
               </span>
@@ -170,7 +183,7 @@ export default function NetworkMap() {
             {current.routes.length > 1 && <div className="network-subroutes" role="group" aria-label="Варианты маршрута">
               {current.routes.map((route) => (
                 <button key={route.id} type="button" aria-pressed={route === active} onClick={() => select(route)}>
-                  <RouteLabel route={route} label={route.id === "tfg" || route.id === "gtnh" ? "По домену" : route.label} />
+                  <RouteLabel state={routeState(route)} label={route.id === "tfg" || route.id === "gtnh" ? "По домену" : route.label} />
                 </button>
               ))}
             </div>}

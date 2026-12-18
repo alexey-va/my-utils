@@ -50,6 +50,7 @@
 .network-route-label[data-state="stale"], .network-map [data-state="stale"] { --signal: var(--linear-orange); }
 .network-signal { flex: 0 0 auto; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--signal); }
 [data-state="unknown"] > .network-signal, [data-state="unknown"] > span > .network-signal { border: 1.5px solid var(--signal); background: transparent; }
+[data-state="partial"] > .network-signal { border: 1px solid var(--linear-ink-muted); border-inline-start-width: 4px; background: transparent; }
 [data-state="down"] > .network-signal { border-radius: 2px; }
 [data-state="degraded"] > .network-signal { border-radius: 1px; transform: rotate(45deg); }
 .network-route-label[data-state="down"] { color: var(--linear-red); font-weight: 600; }
@@ -336,6 +337,7 @@
 .network-inspector__meta[data-state="down"] > span:first-child { color: var(--signal); font-weight: 600; }
 .network-inspector p, .network-inspector summary { color: var(--linear-ink-muted); font-size: 13px; line-height: 1.55; }
 .network-inspector .network-inspector__probe { color: var(--linear-ink-secondary); font-weight: 500; margin-bottom: 3px; }
+.network-inspector .network-inspector__probe + .network-inspector__loss { margin-top: 8px; }
 .network-inspector details { margin-top: 8px; }
 .network-inspector summary { cursor: pointer; color: var(--linear-link); width: fit-content; }
 .network-inspector details p { margin-top: 6px; }
@@ -381,6 +383,7 @@
   .network-trace__plot { height: 70px; }
 }
 @container network-map (max-width: 425px) {
+  .network-subroutes:has(> button:nth-child(4)) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .network-path .network-link-reading { top: calc(var(--path-gap) / -2 - 8px); }
   .network-path .network-link-reading__channel { position: absolute; top: 100%; left: 6px; }
 }

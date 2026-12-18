@@ -6,21 +6,27 @@ export const stateLabel = {
   degraded: "Предупреждение",
   down: "Сбой",
   stale: "Данные устарели",
+  partial: "Проверено частично",
   unknown: "Нет данных",
 };
 
 const numberFormat = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 });
+
+// Plan rate-limits identical requests. Its health check runs once every three minutes.
+export const planHealthId = "plan-link-plan-health";
+export const snapshotMaxAgeMs = 90_000;
 
 export function metric(value: number | null, unit: string) {
   if (value === null || !Number.isFinite(value)) return "—";
   return (value > 0 && value < 0.01 ? "<0,01" : numberFormat.format(value)) + unit;
 }
 
-export function linkState(link: TopologyLink, now: number): TopologyLink["state"] {
+export function linkState(link: TopologyLink, now: number, freshSnapshot = false): TopologyLink["state"] {
   if (link.state === "stale") return "stale";
   const at = lastSeenTime(link.observed_at);
   if (link.state === "unknown" || at === null) return "unknown";
-  return now - at > 90_000 ? "stale" : link.state;
+  const maxAge = freshSnapshot && link.id === planHealthId ? 240_000 : snapshotMaxAgeMs;
+  return now - at > maxAge ? "stale" : link.state;
 }
 
 export function isIcmp(link: TopologyLink) {
@@ -39,7 +45,9 @@ export type Route = TopologyRoute & { hops: Hop[] };
 // Only adjacent steps belong to the route. Two paths may share a service but reach it through different links.
 export function networkRoutes(data: NetworkTopology, now: number): Route[] {
   const nodes = new Map(data.nodes.map((node) => [node.id, node]));
-  const links = data.links.map((link) => ({ ...link, state: linkState(link, now) }));
+  const observed = lastSeenTime(data.observed_at);
+  const fresh = observed !== null && now - Math.min(observed, Date.parse(data.generated_at)) <= snapshotMaxAgeMs;
+  const links = data.links.map((link) => ({ ...link, state: linkState(link, now, fresh) }));
   const overview = data.routes.find((route) => route.id === "nodes");
   const backbone = overview && overview.steps.every((id) => nodes.has(id))
     ? links.find((link) => link.from === "host-velocity" && link.to === "host-gercena"
@@ -58,13 +66,16 @@ export function networkRoutes(data: NetworkTopology, now: number): Route[] {
         ? backbone : undefined;
       hops.push({ node, link, network });
     }
-    return [{ ...route, hops }];
+    return [{ ...route, label: route.id === "plan" ? "Plan" : route.label, hops }];
   });
 }
 
-export function routeState(route: Route) {
-  const states = route.hops.slice(1).map((hop) => hop.link?.state ?? "unknown");
-  return (["down", "degraded", "stale", "unknown", "ok"] as const).find((state) => states.includes(state)) ?? "unknown";
+export function routeState(...routes: Route[]): keyof typeof stateLabel {
+  const states = routes.flatMap((route) => route.hops.slice(1).map((hop) => hop.link?.state ?? "unknown"));
+  const problem = (["down", "degraded", "stale"] as const).find((state) => states.includes(state));
+  if (problem) return problem;
+  if (!states.includes("ok")) return "unknown";
+  return states.includes("unknown") ? "partial" : "ok";
 }
 
 // Preserve each check and its deep link, including the two explicit game ports.
@@ -73,8 +84,8 @@ const sections = [
   { label: "TFG", ids: ["tfg", "old-tfg"] },
   { label: "Другие миры", ids: ["end", "etd"] },
   { label: "Базы данных", ids: ["sql", "redis"] },
-  { label: "Сайт", ids: ["portal", "plan", "votes"] },
-  { label: "Мониторинг", ids: ["metrics", "scrape", "logs"] },
+  { label: "Сайт", ids: ["portal", "votes"] },
+  { label: "Мониторинг", ids: ["metrics", "scrape", "logs", "plan"] },
 ];
 
 export function routeGroups(routes: Route[]) {
@@ -92,13 +103,14 @@ export function routeGroups(routes: Route[]) {
       ?? group.routes.find((route) => routeState(route) === "degraded")
       ?? group.routes.find((route) => routeState(route) === "stale")
       ?? group.routes[0];
-    return { ...group, target };
+    return { ...group, target, state: routeState(...group.routes) };
   });
 }
 
 export function selectHop(route: Route, linkId: string | null, preferDestination = false) {
   const hops = route.hops.slice(1);
   return hops.find((hop) => hop.link?.id === linkId)
+    ?? (linkId === "plan-link-plan-login" ? hops.find((hop) => hop.link?.id === planHealthId) : undefined)
     ?? hops.find((hop) => hop.link?.state === "down")
     ?? hops.find((hop) => hop.link?.state === "degraded")
     ?? hops.find((hop) => hop.link?.state === "stale")
