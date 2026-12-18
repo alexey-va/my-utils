@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../api/errors";
@@ -187,6 +187,20 @@ describe("RCNet network map", () => {
     fireEvent.keyDown(chart, { key: "ArrowRight" });
     expect(chart.getAttribute("aria-valuetext")).toContain("5,2 мс");
     expect(inspector.getByRole("slider", { name: "Потери по замерам" }).querySelectorAll("circle")).toHaveLength(3);
+  });
+
+  it.each(["end", "etd"])("replaces a retired %s bookmark and filters both worlds from older snapshots", async (world) => {
+    const path = snapshot.routes[0];
+    load.mockResolvedValueOnce({ ...snapshot, routes: [
+      { ...path, id: "nodes", label: "Между узлами" },
+      { ...path, id: "end", label: "End" },
+      { ...path, id: "etd", label: "ETD" },
+    ] });
+    open("&route=" + world + "&link=classic-" + world);
+    const nav = await screen.findByRole("navigation", { name: "Маршруты" });
+    expect(within(nav).queryByRole("button", { name: /^End / })).not.toBeInTheDocument();
+    expect(within(nav).queryByRole("button", { name: /^ETD / })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByLabelText("Адрес").textContent).toEqual("?view=topology&route=nodes"));
   });
 
   it("keeps ping and loss on the connection and lets it select the matching history", async () => {

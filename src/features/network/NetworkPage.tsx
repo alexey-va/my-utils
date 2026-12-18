@@ -103,6 +103,8 @@ const auditKindLabels: Record<string, string> = {
   "credential.created": "Выдан доступ",
   "credential.revoked": "Отозван доступ",
   "enrollment.created": "Выпущен токен подключения",
+  "enrollment.replacement": "Начата замена узла",
+  "node.replaced": "Узел перенесён на другую машину",
   "node.enrolled": "Подключён узел",
   "node.enabled": "Узел включён",
   "node.disabled": "Узел отключён",

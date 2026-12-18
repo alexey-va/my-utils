@@ -16,6 +16,10 @@ const numberFormat = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }
 export const planHealthId = "plan-link-plan-health";
 export const snapshotMaxAgeMs = 90_000;
 
+export function retiredRoute(id: string | null) {
+  return id === "end" || id === "etd";
+}
+
 export function metric(value: number | null, unit: string) {
   if (value === null || !Number.isFinite(value)) return "—";
   return (value > 0 && value < 0.01 ? "<0,01" : numberFormat.format(value)) + unit;
@@ -71,7 +75,7 @@ export function networkRoutes(data: NetworkTopology, now: number): Route[] {
     }
   }
   return data.routes.flatMap((route) => {
-    if (route.steps.length < 2) return [];
+    if (retiredRoute(route.id) || route.steps.length < 2) return [];
     const hops: Hop[] = [];
     for (const [index, id] of route.steps.entries()) {
       const node = nodes.get(id);
@@ -128,7 +132,6 @@ export function routeStatus(routes: Route[]) {
 const sections = [
   { label: "GTNH", ids: ["gtnh", "old-gtnh"] },
   { label: "TFG", ids: ["tfg", "old-tfg"] },
-  { label: "Другие миры", ids: ["end", "etd"] },
   { label: "Базы данных", ids: ["sql", "redis"] },
   { label: "Сайт", ids: ["portal", "votes"] },
   { label: "Мониторинг", ids: ["metrics", "scrape", "logs", "plan"] },

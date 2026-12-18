@@ -1,6 +1,6 @@
 import { ArrowRightOutlined, ReloadOutlined } from "@ant-design/icons";
 import { Alert, Button, Empty, Select, Skeleton } from "antd";
-import { useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
 import AppPanel from "../../shared/components/AppPanel";
 import NetworkDiagram from "./NetworkDiagram";
@@ -8,7 +8,7 @@ import ProbeHistory from "./ProbeHistory";
 import { useTopology } from "./useTopology";
 import { lastSeenLabel, lastSeenTime } from "./utils";
 import {
-  isIcmp, isSSH, metric, networkRoutes, planHealthId, routeChecks, routeGroups, routeState, routeStatus, selectHop, snapshotMaxAgeMs, stateLabel,
+  isIcmp, isSSH, metric, networkRoutes, planHealthId, retiredRoute, routeChecks, routeGroups, routeState, routeStatus, selectHop, snapshotMaxAgeMs, stateLabel,
   type Hop, type Route,
 } from "./topology";
 import type { NetworkTopology, TopologyLink } from "./types";
@@ -145,6 +145,16 @@ export default function NetworkMap() {
     ? routes.filter((route) => route.steps[0] === active.steps[0]) : [active];
   const family = fromHere.length > 8 ? fromHere.filter((route) => route.steps[1] === active.steps[1]) : fromHere;
   const routeList = useRef<HTMLDivElement>(null);
+
+  const activeId = active?.id;
+  // Retire old world bookmarks without leaving an invalid selection in the URL.
+  useEffect(() => {
+    if (!retiredRoute(params.get("route")) || !activeId) return;
+    const next = new URLSearchParams(params);
+    next.set("route", activeId);
+    next.delete("link");
+    setParams(next, { replace: true, preventScrollReset: true });
+  }, [activeId, params, setParams]);
 
   useLayoutEffect(() => {
     const list = routeList.current;

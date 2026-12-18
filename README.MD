@@ -88,7 +88,8 @@ chart; repeated zooms can be undone one by one or reset to the full period.
 
 On RCNet, **Карта сети** opens the read-only network map. Choose a route and
 select a process or connecting line to inspect that step. The URL keeps the
-route and link IDs. The map refreshes `GET /api/admin/network/v1/topology` every
+route and link IDs. Old End and ETD links open the overview.
+The map refreshes `GET /api/admin/network/v1/topology` every
 30 seconds while visible. The 15-minute history uses the timestamps of actual
 checks. Only ICMP probes measure packet loss. Minecraft latency includes the
 server's protocol response. Service status alone carries no latency estimate.
