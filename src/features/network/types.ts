@@ -47,6 +47,52 @@ export type NetworkDoctorReport = {
   issues: NetworkDoctorIssue[];
 };
 
+export type TopologyNode = {
+  id: string;
+  label: string;
+  host: string;
+  kind: "client" | "edge" | "proxy" | "server" | "service" | "tunnel";
+  detail: string;
+};
+
+export type TopologyRoute = {
+  id: string;
+  label: string;
+  detail: string;
+  steps: string[];
+};
+
+export type ProbeSample = {
+  at: string;
+  rtt_ms: number | null;
+  loss_pct: number | null;
+};
+
+export type TopologyLink = {
+  id: string;
+  from: string;
+  to: string;
+  detail: string;
+  probe: string;
+  state: "ok" | "degraded" | "down" | "stale" | "unknown";
+  observed_at: string | null;
+  rtt_ms: number | null;
+  loss_pct: number | null;
+  sent: number;
+  received: number;
+  history: ProbeSample[];
+};
+
+export type NetworkTopology = {
+  generated_at: string;
+  observed_at: string | null;
+  interval_seconds: number;
+  window_seconds: number;
+  nodes: TopologyNode[];
+  routes: TopologyRoute[];
+  links: TopologyLink[];
+};
+
 export type NetworkJobResult = {
   ok: boolean;
   data?: unknown;

@@ -66,6 +66,7 @@ export const apiEndpoints = {
       jobs: "/api/admin/network/v1/jobs",
       job: (id: string) => `/api/admin/network/v1/jobs/${encodeURIComponent(id)}`,
       doctor: "/api/admin/network/v1/doctor",
+      topology: "/api/admin/network/v1/topology",
       cancelJob: (id: string) =>
         `/api/admin/network/v1/jobs/${encodeURIComponent(id)}/cancel`,
       enrollments: "/api/admin/network/v1/enrollments",

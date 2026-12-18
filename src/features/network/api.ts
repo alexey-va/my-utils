@@ -11,6 +11,7 @@ import type {
   NetworkAuditQuery,
   NetworkAuditResponse,
   NetworkDoctorReport,
+  NetworkTopology,
   NodesResponse,
   SubmitNetworkJobRequest,
 } from "./types";
@@ -56,3 +57,6 @@ export const fetchNetworkAudit = (query: NetworkAuditQuery = {}) => {
 
 export const fetchNetworkDoctor = () =>
   apiClient.get<NetworkDoctorReport>(apiEndpoints.admin.network.doctor, { cache: "no-store" });
+
+export const fetchNetworkTopology = (signal?: AbortSignal) =>
+  apiClient.get<NetworkTopology>(apiEndpoints.admin.network.topology, { cache: "no-store", signal });

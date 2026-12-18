@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MemoryRouter } from "react-router-dom";
 import NetworkPage from "./NetworkPage";
 import { groupStatus, nodeGroups, nodeStatus } from "./utils";
 import type { NetworkAuditEvent, NetworkDoctorNode, NetworkDoctorReport, NetworkJob, NetworkNode, NetworkJobProgress } from "./types";
@@ -92,6 +93,10 @@ async function waitForLoadedPage() {
   await screen.findByText(node.name, { selector: ".network-node__name" });
 }
 
+function renderPage() {
+  return render(<MemoryRouter initialEntries={["/network"]}><NetworkPage /></MemoryRouter>);
+}
+
 describe("NetworkPage", () => {
   it("uses the gateway heartbeat boundaries, including missing and disabled nodes", () => {
     const now = Date.parse("2026-09-11T10:00:00Z");
@@ -132,7 +137,7 @@ describe("NetworkPage", () => {
         { node: { ...node, id: "disabled", name: "Старый узел", disabled: true }, issues: [] },
       ],
     });
-    render(<NetworkPage />);
+    renderPage();
     const list = await screen.findByRole("list", { name: "Состояние узлов" });
     expect(within(list).getAllByRole("listitem")).toHaveLength(1);
     expect(within(list).getByText(node.name)).toBeVisible();
@@ -154,7 +159,7 @@ describe("NetworkPage", () => {
     vi.setSystemTime(new Date(doctorReport.checked_at));
     const pending = deferred<NetworkDoctorReport>();
     api.fetchDoctor.mockResolvedValueOnce(doctorReport).mockReturnValue(pending.promise);
-    render(<NetworkPage />);
+    renderPage();
     await act(async () => {});
     expect(screen.getByText("На связи")).toBeVisible();
     await act(async () => { await vi.advanceTimersByTimeAsync(31_000); });
@@ -174,7 +179,7 @@ describe("NetworkPage", () => {
   it("falls back to node heartbeats and explains missing information", async () => {
     api.fetchDoctor.mockRejectedValue(new Error("Unavailable"));
     api.fetchNodes.mockResolvedValue({ nodes: [{ ...node, last_seen: null }] });
-    render(<NetworkPage />);
+    renderPage();
     await waitForLoadedPage();
     expect(screen.getByText("Связь неизвестна")).toBeVisible();
     expect(screen.getByText("Нет данных о последнем отклике")).toBeVisible();
@@ -184,7 +189,7 @@ describe("NetworkPage", () => {
   it("keeps retired nodes available for explicit reactivation", async () => {
     api.fetchDoctor.mockResolvedValue({ ...doctorReport, nodes: [{ node: { ...node, disabled: true }, issues: [] }] });
     api.setNodeDisabled.mockResolvedValue(node);
-    render(<NetworkPage />);
+    renderPage();
     expect(await screen.findByText("Все узлы отключены")).toBeVisible();
     fireEvent.click(screen.getByText("Отключённые узлы"));
     fireEvent.click(screen.getByRole("button", { name: "Включить" }));
@@ -199,7 +204,7 @@ describe("NetworkPage", () => {
     api.fetchDoctor.mockResolvedValue({ ...doctorReport, nodes: [] });
     api.enrollNode.mockResolvedValue({ name: "velocity-prod", node_id: "velocity-prod-01", token, expires_at: "2026-09-11T10:10:00Z" });
 
-    render(<NetworkPage />);
+    renderPage();
 
     await waitFor(() => expect(screen.getByRole("button", { name: "Подключить узел" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "Подключить узел" }));
@@ -221,7 +226,7 @@ describe("NetworkPage", () => {
       state: "succeeded",
       result: { ok: true, stdout: "gateway ok", exit_code: 0 },
     });
-    render(<NetworkPage />);
+    renderPage();
     await openHistory();
     vi.useFakeTimers();
     fireEvent.click(screen.getByRole("button", { name: "Открыть задание" }));
@@ -241,7 +246,7 @@ describe("NetworkPage", () => {
     mockJobEvents(firstJob, secondJob);
     api.fetchJob.mockImplementation((jobID: string) => jobID === firstJob.id ? firstDetail.promise : secondDetail.promise);
 
-    render(<NetworkPage />);
+    renderPage();
 
     await openHistory();
     const openButtons = await screen.findAllByRole("button", { name: "Открыть задание" });
@@ -286,7 +291,7 @@ describe("NetworkPage", () => {
     mockJobEvents(operationJob);
     api.fetchJob.mockResolvedValue(operationJob);
 
-    render(<NetworkPage />);
+    renderPage();
 
     await waitForLoadedPage();
     await openHistory();
@@ -319,7 +324,7 @@ describe("NetworkPage", () => {
     api.fetchJob.mockImplementation((jobID: string) => Promise.resolve(jobID === operationID ? operationJob : secondJob));
     api.submitJob.mockReturnValue(reconcile.promise);
 
-    render(<NetworkPage />);
+    renderPage();
 
     await waitForLoadedPage();
     await openHistory();
@@ -353,7 +358,7 @@ describe("NetworkPage", () => {
     mockJobEvents(job);
     api.fetchJob.mockReturnValue(detail.promise);
 
-    render(<NetworkPage />);
+    renderPage();
 
     await waitForLoadedPage();
     await openHistory();
@@ -388,7 +393,7 @@ describe("NetworkPage", () => {
     mockJobEvents({ ...job, state: "running", progress: events[52] });
     api.fetchJob.mockResolvedValue(detail);
 
-    render(<NetworkPage />);
+    renderPage();
 
     await openHistory();
     fireEvent.click(await screen.findByRole("button", { name: "Открыть задание" }, { timeout: 15_000 }));
@@ -410,7 +415,7 @@ describe("NetworkPage", () => {
     mockJobEvents({ ...job, state: "succeeded" });
     api.fetchJob.mockResolvedValue({ ...job, state: "succeeded", result: { ok: true, stdout: "legacy gateway" } });
 
-    render(<NetworkPage />);
+    renderPage();
 
     await openHistory();
     fireEvent.click(await screen.findByRole("button", { name: "Открыть задание" }));
@@ -421,7 +426,7 @@ describe("NetworkPage", () => {
   it("keeps a credential token out of listings and storage", async () => {
     const token = "credential-secret-token";
     api.createCredential.mockResolvedValue({ credential: { id: "cred-1", name: "deploy-bot", nodes: [node.id], scopes: ["read"], disabled: false, created_at: "2026-09-11T10:00:00Z" }, token });
-    render(<NetworkPage />);
+    renderPage();
 
     await waitForLoadedPage();
     fireEvent.click(screen.getByTestId("network-create-credential"));
@@ -459,7 +464,7 @@ describe("NetworkPage", () => {
     });
     api.fetchJob.mockResolvedValue({ ...job, state: "succeeded", result: { ok: true, stdout: "up 1 day", exit_code: 0 } });
 
-    render(<NetworkPage />);
+    renderPage();
     await waitForLoadedPage();
     fireEvent.click(screen.getByRole("button", { name: "История" }));
     const auditPanel = await screen.findByTestId("network-audit");
@@ -488,7 +493,7 @@ describe("NetworkPage", () => {
   }, 15000);
 
   it("stops refreshing when history is collapsed and reloads it when reopened", async () => {
-    render(<NetworkPage />);
+    renderPage();
     await openHistory();
     expect(api.fetchAudit).toHaveBeenCalledTimes(1);
     const toggle = screen.getByRole("button", { name: "История" });
@@ -505,7 +510,7 @@ describe("NetworkPage", () => {
 
   it("applies audit filters and walks to the next cursor page", async () => {
     api.fetchAudit.mockResolvedValue({ events: [], next_cursor: "cursor-2" });
-    render(<NetworkPage />);
+    renderPage();
     await waitForLoadedPage();
     fireEvent.click(screen.getByRole("button", { name: "История" }));
     const auditPanel = await screen.findByTestId("network-audit");
@@ -533,7 +538,7 @@ describe("NetworkPage", () => {
       .mockImplementationOnce(() => filtered.promise)
       .mockImplementation(() => poll.promise);
 
-    render(<NetworkPage />);
+    renderPage();
     await waitForLoadedPage();
     fireEvent.click(screen.getByRole("button", { name: "История" }));
     const auditPanel = await screen.findByTestId("network-audit");
@@ -570,7 +575,7 @@ describe("NetworkPage", () => {
 
   it("does not present an empty journal when the audit request fails", async () => {
     api.fetchAudit.mockRejectedValue(new Error("503 Service Unavailable"));
-    render(<NetworkPage />);
+    renderPage();
     await waitForLoadedPage();
     fireEvent.click(screen.getByRole("button", { name: "История" }));
     const auditPanel = await screen.findByTestId("network-audit");

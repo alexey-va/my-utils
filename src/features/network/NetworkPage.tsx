@@ -1,4 +1,6 @@
 import {
+  ApartmentOutlined,
+  ClusterOutlined,
   DeleteOutlined,
   RightOutlined,
   KeyOutlined,
@@ -16,6 +18,7 @@ import {
   List,
   Modal,
   Popconfirm,
+  Segmented,
   Select,
   Space,
   Spin,
@@ -24,6 +27,7 @@ import {
   message,
 } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import PageLayout from "../../shared/components/PageLayout";
 import AppPanel from "../../shared/components/AppPanel";
 import CopyButton from "../../shared/components/CopyButton";
@@ -55,6 +59,7 @@ import type {
   NetworkWorkflowResultData,
 } from "./types";
 import NetworkNodes, { DisabledNodes } from "./NetworkNodes";
+import NetworkMap from "./NetworkMap";
 import "./network.css";
 
 const JOB_POLL_MS = 5_000;
@@ -669,6 +674,39 @@ function AuditPanel({
 }
 
 export default function NetworkPage() {
+  const [params, setParams] = useSearchParams();
+  const topology = params.get("view") === "topology";
+
+  function changeView(view: string) {
+    const next = new URLSearchParams(params);
+    if (view === "topology") next.set("view", view);
+    else {
+      next.delete("view");
+      next.delete("route");
+      next.delete("link");
+    }
+    setParams(next);
+  }
+
+  return (
+    <PageLayout title="RCNet" actions={
+      <Segmented
+        className="network-views"
+        aria-label="Раздел RCNet"
+        value={topology ? "topology" : "nodes"}
+        onChange={changeView}
+        options={[
+          { value: "nodes", icon: <ClusterOutlined aria-hidden />, label: "Узлы" },
+          { value: "topology", icon: <ApartmentOutlined aria-hidden />, label: "Карта сети" },
+        ]}
+      />
+    }>
+      {topology ? <NetworkMap /> : <NetworkAdministration />}
+    </PageLayout>
+  );
+}
+
+function NetworkAdministration() {
   const [modal, modalContext] = Modal.useModal();
   const [notices, noticeContext] = message.useMessage();
   const [nodeSnapshot, setNodeSnapshot] = useState<{ entries: NetworkDoctorNode[]; receivedAt: number; checkedAt: number } | null>(null);
@@ -1011,7 +1049,7 @@ export default function NetworkPage() {
   };
 
   return (
-    <PageLayout title="RCNet">
+    <>
       {modalContext}
       {noticeContext}
       <NetworkNodes
@@ -1079,6 +1117,6 @@ export default function NetworkPage() {
         onCancel={() => void cancelSelectedJob()}
         onReconcile={() => void reconcileSelectedJob()}
       />
-    </PageLayout>
+    </>
   );
 }

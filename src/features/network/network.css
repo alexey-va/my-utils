@@ -1,3 +1,12 @@
+.network-views .ant-segmented-item-label { display: flex; align-items: center; min-height: 34px; padding-inline: 14px; }
+.network-views .ant-segmented-item-icon { display: inline-flex; }
+@media (max-width: 700px) {
+  .network-views .ant-segmented-item-label { min-height: 40px; padding-inline: 10px; font-size: 13px; }
+}
+@media (max-width: 365px) {
+  .network-views .ant-segmented-item-icon { display: none; }
+  .network-views .ant-segmented-item-icon + span { margin-inline-start: 0; }
+}
 .network-panel.ant-card { min-width: 0; }
 .network-panel-loading { display: grid; min-height: 100px; place-content: center; }
 .network-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }

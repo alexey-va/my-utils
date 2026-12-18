@@ -13,7 +13,7 @@ Internal utilities SPA for workouts and operational tools. Built with [Refine](h
 | Properties | `/properties` | Administrator | Runtime application settings. |
 | Agents | `/agents` | Administrator | Isolated Workout AI sandbox chats, tool calls, and agent memory. |
 | VPN | `/wireguard` | Administrator | WireGuard and AmneziaWG profiles, handshakes, and traffic. |
-| RCNet | `/network` | Administrator | Node availability, agent access and enrollment. Expand History to review events and job results. |
+| RCNet | `/network`, `/network?view=topology` | Administrator | Node availability, agent access and enrollment, job history and the interactive network map. |
 | Grafana | `/observability` | Administrator | Same-origin Grafana and Loki logs. |
 | Temporal | `/workflows` | Administrator | Embedded Temporal UI. |
 | Admin panel | `/admin` | Administrator | User and service administration. |
@@ -85,6 +85,15 @@ topology and installation scripts live in
 The detailed RU and external histograms support rectangular drag-to-zoom over
 both the time and traffic axes. Clicking a compact preview opens the detailed
 chart; repeated zooms can be undone one by one or reset to the full period.
+
+On RCNet, **Карта сети** opens the read-only network map. Choose a route and
+select a process or connecting line to inspect that step. The URL keeps the
+route and link IDs. The map refreshes `GET /api/admin/network/v1/topology` every
+30 seconds while visible. The 15-minute history uses the timestamps of actual
+checks. Only ICMP probes measure packet loss. Minecraft latency includes the
+server's protocol response. Service status alone carries no latency estimate.
+The map marks stale observations and preserves the last snapshot on temporary
+errors. **Узлы** returns to agent management, audit events and job results.
 
 Production is served at `https://utils.alexeyav.ru`; nginx exposes API requests under `/api`, Grafana under `/grafana/`, and Temporal under `/temporal/`.
 

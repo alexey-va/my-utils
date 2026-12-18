@@ -1,12 +1,23 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fetchNetworkAudit, fetchNetworkDoctor } from "./api";
+import { fetchNetworkAudit, fetchNetworkDoctor, fetchNetworkTopology } from "./api";
 
 afterEach(() => {
   vi.unstubAllGlobals();
   localStorage.clear();
 });
 
-describe("Network audit API contract", () => {
+describe("Network API contract", () => {
+  it("requests a fresh topology through the admin endpoint and passes cancellation through", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({ nodes: [], routes: [], links: [] }));
+    vi.stubGlobal("fetch", fetchMock);
+    const { signal } = new AbortController();
+    await fetchNetworkTopology(signal);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/admin/network/v1/topology",
+      expect.objectContaining({ method: "GET", cache: "no-store", signal }),
+    );
+  });
+
   it("encodes filters, clamps the page size, and disables caching", async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ events: [] }), {
       status: 200,
