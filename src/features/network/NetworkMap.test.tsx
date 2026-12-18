@@ -101,7 +101,7 @@ describe("RCNet network map", () => {
     expect(fetchNetworkCredentials).not.toHaveBeenCalled();
     expect(inspector.getByText("Ответов 8 из 9")).toBeVisible();
     expect(inspector.getByText("11,11%")).toBeVisible();
-    const chart = inspector.getByRole("slider", { name: "RTT за 15 мин" });
+    const chart = inspector.getByRole("slider", { name: "Пинг за 15 мин" });
     expect(chart.querySelectorAll("circle")).toHaveLength(2);
     expect(chart.querySelectorAll("g line")).toHaveLength(0);
     fireEvent.keyDown(chart, { key: "Home" });
@@ -109,6 +109,48 @@ describe("RCNet network map", () => {
     fireEvent.keyDown(chart, { key: "ArrowRight" });
     expect(chart.getAttribute("aria-valuetext")).toContain("5,2 мс");
     expect(inspector.getByRole("slider", { name: "Потери по замерам" }).querySelectorAll("circle")).toHaveLength(3);
+  });
+
+  it("keeps ping and loss on the connection and lets it select the matching history", async () => {
+    open("&route=game-route&link=game");
+    const graph = within(await screen.findByRole("group", { name: "Схема маршрута Игра" }));
+    const arrow = graph.getByRole("button", { name: /Пинг.*5,2 мс.*Потери.*11,11%/ });
+    expect(arrow).toHaveAttribute("aria-pressed", "false");
+    expect(graph.getByRole("button", { name: /HAProxy/ })).not.toHaveTextContent(/мс|%/);
+    expect(graph.getByRole("button", { name: /Spawn/ })).toHaveTextContent("75,1 мс");
+    fireEvent.click(arrow);
+    expect(arrow).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByLabelText("Адрес")).toHaveTextContent("link=uplink");
+    expect(screen.getByText("Ответов 8 из 9")).toBeVisible();
+  });
+
+  it("shows a single machine above its consecutive services and keeps the host icon in other branches", async () => {
+    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1200);
+    try {
+      open("&route=service&link=ssh");
+      const graph = await screen.findByRole("group", { name: "Схема маршрута Туннель" });
+      expect(within(graph).getAllByText("Яндекс")).toHaveLength(1);
+      expect(within(graph).getByText("Яндекс").querySelector(".anticon-cloud")).toBeInTheDocument();
+      fireEvent.click(within(graph).getByRole("button", { name: /Все ветки/ }));
+      const hosts = within(graph).getAllByText("Яндекс");
+      expect(hosts).toHaveLength(2);
+      for (const host of hosts) expect(host.querySelector(".anticon-cloud")).toBeInTheDocument();
+      fireEvent.click(within(graph).getByRole("button", { name: /Spawn/ }));
+      expect(screen.getByLabelText("Адрес")).toHaveTextContent("route=game-route&link=game");
+    } finally {
+      width.mockRestore();
+    }
+  });
+
+  it("retains actual full loss on failed probes without claiming a zero ping", async () => {
+    load.mockResolvedValueOnce({ ...snapshot, links: [
+      { ...entry, state: "down", rtt_ms: null, loss_pct: 100, received: 0 }, game, tunnel,
+    ] });
+    open();
+    const graph = within(await screen.findByRole("group", { name: "Схема маршрута Игра" }));
+    const arrow = graph.getByRole("button", { name: /Нет ответа.*Пинг.*Потери.*100%/ });
+    expect(arrow).not.toHaveTextContent("0 мс");
+    expect(arrow).toHaveTextContent("—");
   });
 
   it("restores deep links and separates Minecraft replies and service status from packet loss", async () => {
@@ -143,6 +185,9 @@ describe("RCNet network map", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Повторить" }));
     expect(await screen.findByRole("group", { name: "Схема маршрута Игра" })).toBeVisible();
     expect(screen.getByText("Нет замеров")).toBeVisible();
+    const diagram = screen.getByRole("group", { name: "Схема маршрута Игра" });
+    expect(diagram.querySelector(".network-link-reading")).toHaveTextContent("Нет данных");
+    expect(diagram).not.toHaveTextContent(/0%|0 мс/);
     expect(screen.queryByRole("slider")).not.toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Выбранный участок" })).not.toHaveTextContent(/0%|0 мс/);
   });
@@ -156,6 +201,9 @@ describe("RCNet network map", () => {
     expect(load).toHaveBeenCalledTimes(4);
     expect(screen.getByText("На карте остались результаты предыдущего запроса.")).toBeVisible();
     expect(screen.getByRole("region", { name: "Выбранный участок" })).toHaveTextContent("Данные устарели");
+    const diagram = screen.getByRole("group", { name: "Схема маршрута Игра" });
+    expect(diagram.querySelector(".network-link-reading")).toHaveTextContent("Данные устарели");
+    expect(diagram).not.toHaveTextContent(/5,2 мс|11,11%/);
     load.mockRejectedValueOnce(new ApiError(403, "forbidden"));
     await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
     expect(screen.queryByRole("region", { name: "Выбранный участок" })).not.toBeInTheDocument();

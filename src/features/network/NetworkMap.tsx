@@ -39,6 +39,7 @@ function Readings({ link, data }: { link: TopologyLink; data: NetworkTopology })
     windowSeconds: data.window_seconds,
     interval: data.interval_seconds,
   };
+  const fresh = link.state !== "unknown" && link.state !== "stale";
   const hasRtt = link.history?.some((point) => point.rtt_ms !== null);
   const hasLoss = link.history?.some((point) => point.loss_pct !== null);
   if (!icmp && !hasRtt && link.rtt_ms === null) return null;
@@ -47,14 +48,14 @@ function Readings({ link, data }: { link: TopologyLink; data: NetworkTopology })
     <div className="network-readings">
       <div>
         <div className="network-readings__value">
-          <span>{rttLabel}</span><strong>{metric(link.rtt_ms, " мс")}</strong>
+          <span>{rttLabel}</span><strong>{metric(fresh && link.state !== "down" ? link.rtt_ms : null, " мс")}</strong>
         </div>
-        <ProbeHistory {...history} field="rtt_ms" label={`RTT за ${window}`} />
-        {!hasRtt && <p>Пока нет замеров RTT</p>}
+        <ProbeHistory {...history} field="rtt_ms" label={`${icmp ? "Пинг" : "Отклик"} за ${window}`} />
+        {!hasRtt && <p>Пока нет замеров</p>}
       </div>
       {icmp && <div>
         <div className="network-readings__value">
-          <span>Потери за {window}</span><strong>{metric(link.loss_pct, "%")}</strong>
+          <span>Потери за {window}</span><strong>{metric(fresh ? link.loss_pct : null, "%")}</strong>
         </div>
         <ProbeHistory {...history} field="loss_pct" label="Потери по замерам" />
         {!hasLoss && <p>Пока нет замеров потерь</p>}
@@ -76,10 +77,10 @@ function Inspector({ route, selected, data, now }: { route: Route; selected: Hop
           {link.observed_at && <MeasuredAt value={link.observed_at} now={now} />}
           {link.sent > 0 && <span>Ответов {link.received} из {link.sent}</span>}
         </div>
-        <p className="network-inspector__probe">{link.probe}</p>
-        <p>{link.detail}</p>
+        {link.detail && <p className="network-inspector__probe">{link.detail}</p>}
         <details>
-          <summary>Об узлах</summary>
+          <summary>Как проверяем</summary>
+          <p>{link.probe}</p>
           {[source, node].map((item) => <p key={item.id}><strong>{item.label} · {item.host}</strong> {item.detail}</p>)}
         </details>
       </div>
