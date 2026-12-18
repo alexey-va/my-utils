@@ -142,13 +142,72 @@ describe("RCNet network map", () => {
     }
   });
 
+  it.each([0, 1100])("keeps the SSH service and WireGuard history separate at width %i", async (size) => {
+    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(size);
+    try {
+      const probe = {
+        ...entry, from: "host-velocity", to: "host-gercena", id: "host-velocity-host-gercena",
+        probe: "ICMP · WireGuard", rtt_ms: 29.8, loss_pct: 0, received: 9,
+      };
+      load.mockResolvedValueOnce({
+        ...snapshot,
+        nodes: [...snapshot.nodes,
+          { ...snapshot.nodes[1], id: probe.from, label: "Velocity" },
+          { ...snapshot.nodes[2], id: probe.to, label: "Gercena" },
+        ],
+        routes: [...snapshot.routes, { id: "nodes", label: "Между узлами", detail: "", steps: [probe.from, probe.to] }],
+        links: [...snapshot.links, probe],
+      });
+      open("&route=game-route&link=host-velocity-host-gercena");
+      const graph = within(await screen.findByRole("group", { name: "Схема маршрута Игра" }));
+      const arrow = graph.getByRole("button", { name: /Пинг.*29,8 мс.*Потери.*0%.*WireGuard/ });
+      expect(arrow).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("region", { name: "Выбранный участок" })).toHaveTextContent("Пинг ICMP");
+      fireEvent.click(graph.getByRole("button", { name: /Spawn.*Ответ игры.*75,1 мс/ }));
+      expect(screen.getByLabelText("Адрес")).toHaveTextContent("route=game-route&link=game");
+      expect(screen.getByRole("region", { name: "Выбранный участок" })).not.toHaveTextContent("Потери");
+      fireEvent.click(arrow);
+      expect(screen.getByLabelText("Адрес")).toHaveTextContent("route=game-route&link=host-velocity-host-gercena");
+      expect(screen.getByText("Ответов 9 из 9")).toBeVisible();
+    } finally {
+      width.mockRestore();
+    }
+  });
+
+  it("opens a failed secondary check from Monitoring and still supports direct links and new routes", async () => {
+    const failed = { ...tunnel, state: "down" as const };
+    load.mockResolvedValueOnce({
+      ...snapshot,
+      routes: [
+        { ...snapshot.routes[0], id: "logs", label: "Логи" },
+        { ...snapshot.routes[1], id: "scrape", label: "Сбор метрик" },
+        { ...snapshot.routes[0], id: "metrics", label: "Метрики Velocity" },
+        { ...snapshot.routes[0], id: "new", label: "Другой сервис" },
+      ],
+      links: [entry, game, failed],
+    });
+    open("&route=logs");
+    const nav = within(await screen.findByRole("navigation", { name: "Маршруты" }));
+    const group = nav.getByRole("button", { name: /Сбой.*Мониторинг/ });
+    expect(group).toHaveAttribute("aria-current", "true");
+    expect(nav.getAllByRole("button")).toHaveLength(2);
+    const variants = within(screen.getByRole("group", { name: "Варианты маршрута" }));
+    expect(variants.getByRole("button", { name: /Логи/ })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(group);
+    expect(screen.getByLabelText("Адрес")).toHaveTextContent("route=scrape");
+    expect(screen.getByRole("button", { name: /SSH.*Сбой/ })).toHaveAttribute("data-state", "down");
+    fireEvent.click(variants.getByRole("button", { name: /Метрики Velocity/ }));
+    expect(screen.getByLabelText("Адрес")).toHaveTextContent("route=metrics");
+    expect(screen.getByRole("region", { name: "Выбранный участок" })).toHaveTextContent("75,1 мс");
+  });
+
   it("retains actual full loss on failed probes without claiming a zero ping", async () => {
     load.mockResolvedValueOnce({ ...snapshot, links: [
       { ...entry, state: "down", rtt_ms: null, loss_pct: 100, received: 0 }, game, tunnel,
     ] });
     open();
     const graph = within(await screen.findByRole("group", { name: "Схема маршрута Игра" }));
-    const arrow = graph.getByRole("button", { name: /Нет ответа.*Пинг.*Потери.*100%/ });
+    const arrow = graph.getByRole("button", { name: /Сбой.*Пинг.*Потери.*100%/ });
     expect(arrow).not.toHaveTextContent("0 мс");
     expect(arrow).toHaveTextContent("—");
   });

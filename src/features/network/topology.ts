@@ -4,7 +4,7 @@ import { lastSeenTime } from "./utils";
 export const stateLabel = {
   ok: "В норме",
   degraded: "Предупреждение",
-  down: "Нет ответа",
+  down: "Сбой",
   stale: "Данные устарели",
   unknown: "Нет данных",
 };
@@ -27,13 +27,25 @@ export function isIcmp(link: TopologyLink) {
   return link.sent > 0 || link.loss_pct !== null || /^ICMP\b/i.test(link.probe);
 }
 
-export type Hop = { node: TopologyNode; link?: TopologyLink };
+export type Hop = { node: TopologyNode; link?: TopologyLink; network?: TopologyLink };
+
+// An SSH service check and an ICMP sample over WireGuard describe different paths.
+export function arrowReading(hop: Hop) {
+  return hop.network ?? (hop.link && isIcmp(hop.link) ? hop.link : undefined);
+}
+
 export type Route = TopologyRoute & { hops: Hop[] };
 
 // Only adjacent steps belong to the route. Two paths may share a service but reach it through different links.
 export function networkRoutes(data: NetworkTopology, now: number): Route[] {
   const nodes = new Map(data.nodes.map((node) => [node.id, node]));
   const links = data.links.map((link) => ({ ...link, state: linkState(link, now) }));
+  const overview = data.routes.find((route) => route.id === "nodes");
+  const backbone = overview && overview.steps.every((id) => nodes.has(id))
+    ? links.find((link) => link.from === "host-velocity" && link.to === "host-gercena"
+      && overview.steps[overview.steps.indexOf(link.to) - 1] === link.from
+      && isIcmp(link) && link.probe.includes("WireGuard"))
+    : undefined;
   return data.routes.flatMap((route) => {
     if (route.steps.length < 2) return [];
     const hops: Hop[] = [];
@@ -41,7 +53,10 @@ export function networkRoutes(data: NetworkTopology, now: number): Route[] {
       const node = nodes.get(id);
       if (!node) return [];
       const link = links.find((link) => link.from === route.steps[index - 1] && link.to === id);
-      hops.push({ node, link });
+      const source = hops.at(-1)?.node;
+      const network = link && !isIcmp(link) && source?.host === "Яндекс" && node.host === "Gercena"
+        ? backbone : undefined;
+      hops.push({ node, link, network });
     }
     return [{ ...route, hops }];
   });
@@ -50,6 +65,35 @@ export function networkRoutes(data: NetworkTopology, now: number): Route[] {
 export function routeState(route: Route) {
   const states = route.hops.slice(1).map((hop) => hop.link?.state ?? "unknown");
   return (["down", "degraded", "stale", "unknown", "ok"] as const).find((state) => states.includes(state)) ?? "unknown";
+}
+
+// Preserve each check and its deep link, including the two explicit game ports.
+const sections = [
+  { label: "GTNH", ids: ["gtnh", "old-gtnh"] },
+  { label: "TFG", ids: ["tfg", "old-tfg"] },
+  { label: "Другие миры", ids: ["end", "etd"] },
+  { label: "Базы данных", ids: ["sql", "redis"] },
+  { label: "Сайт", ids: ["portal", "plan", "votes"] },
+  { label: "Мониторинг", ids: ["metrics", "scrape", "logs"] },
+];
+
+export function routeGroups(routes: Route[]) {
+  const groups = new Map<string, { label: string; routes: Route[] }>();
+  for (const route of routes) {
+    const section = sections.find(({ ids }) => ids.includes(route.id));
+    const key = section?.ids[0] ?? route.id;
+    if (groups.has(key)) continue;
+    const items = section?.ids.flatMap((id) => routes.filter((item) => item.id === id)) ?? [route];
+    groups.set(key, { label: section?.label ?? route.label, routes: items });
+  }
+  return Array.from(groups.values(), (group) => {
+    // Surface a broken secondary check before a healthy primary or an unmonitored step.
+    const target = group.routes.find((route) => routeState(route) === "down")
+      ?? group.routes.find((route) => routeState(route) === "degraded")
+      ?? group.routes.find((route) => routeState(route) === "stale")
+      ?? group.routes[0];
+    return { ...group, target };
+  });
 }
 
 export function selectHop(route: Route, linkId: string | null, preferDestination = false) {

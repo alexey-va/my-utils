@@ -7,7 +7,7 @@ import NetworkDiagram from "./NetworkDiagram";
 import ProbeHistory from "./ProbeHistory";
 import { useTopology } from "./useTopology";
 import { lastSeenLabel, lastSeenTime } from "./utils";
-import { isIcmp, metric, networkRoutes, routeState, selectHop, stateLabel, type Hop, type Route } from "./topology";
+import { isIcmp, metric, networkRoutes, routeGroups, routeState, selectHop, stateLabel, type Hop, type Route } from "./topology";
 import type { NetworkTopology, TopologyLink } from "./types";
 import "./topology.css";
 
@@ -22,11 +22,11 @@ function MeasuredAt({ value, now }: { value: string | null; now: number }) {
   );
 }
 
-function RouteLabel({ route }: { route: Route }) {
+function RouteLabel({ route, label = route.label }: { route: Route; label?: string }) {
   const state = routeState(route);
   return <span className="network-route-label" data-state={state}>
     <span className="network-signal" role="img" aria-label={stateLabel[state]} />
-    {route.label}
+    {label}
   </span>;
 }
 
@@ -64,7 +64,9 @@ function Readings({ link, data }: { link: TopologyLink; data: NetworkTopology })
   );
 }
 
-function Inspector({ route, selected, data, now }: { route: Route; selected: Hop; data: NetworkTopology; now: number }) {
+function Inspector({ route, selected, data, now, showNetwork }: {
+  route: Route; selected: Hop; data: NetworkTopology; now: number; showNetwork: boolean;
+}) {
   const { link, node } = selected;
   const source = route.hops[route.hops.indexOf(selected) - 1].node;
   if (!link) return <p className="network-inspector">Нет сведений об участке {source.label} → {node.label}.</p>;
@@ -77,6 +79,10 @@ function Inspector({ route, selected, data, now }: { route: Route; selected: Hop
           {link.observed_at && <MeasuredAt value={link.observed_at} now={now} />}
           {link.sent > 0 && <span>Ответов {link.received} из {link.sent}</span>}
         </div>
+        {showNetwork && <p className="network-inspector__probe">
+          Пинг и потери относятся к WireGuard. Игровые серверы и базы данных подключены по SSH.
+          Нажмите на карточку сервера, чтобы посмотреть результат его проверки.
+        </p>}
         {link.detail && <p className="network-inspector__probe">{link.detail}</p>}
         <details>
           <summary>Как проверяем</summary>
@@ -94,8 +100,14 @@ export default function NetworkMap() {
   const { data, now, loading, error, refresh } = useTopology();
   const routes = data ? networkRoutes(data, now) : [];
   const active = routes.find((route) => route.id === params.get("route")) ?? routes[0];
-  const selected = active && selectHop(active, params.get("link"), params.get("route") === active.id);
-  const fromHere = routes.filter((route) => route.steps[0] === active.steps[0]);
+  const groups = routeGroups(routes);
+  const current = groups.find((group) => group.routes.includes(active));
+  const linkId = params.get("link");
+  const overview = active?.hops.some((hop) => hop.network?.id === linkId)
+    ? routes.find((route) => route.id === "nodes") : undefined;
+  const selected = active && selectHop(overview ?? active, linkId, params.get("route") === active.id);
+  const fromHere = active?.steps[0] === "outside"
+    ? routes.filter((route) => route.steps[0] === active.steps[0]) : [active];
   const family = fromHere.length > 8 ? fromHere.filter((route) => route.steps[1] === active.steps[1]) : fromHere;
   const routeList = useRef<HTMLDivElement>(null);
 
@@ -125,26 +137,29 @@ export default function NetworkMap() {
       {(!error || data) && <AppPanel className="network-panel network-map">
         {!data ? <div className="network-map__loading" role="status" aria-label="Загружаем карту сети">
           <Skeleton active paragraph={{ rows: 5 }} />
-        </div> : !active ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Нет маршрутов для отображения">
+        </div> : !active || !current ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Нет маршрутов для отображения">
           <Button icon={<ReloadOutlined />} loading={loading} onClick={refresh}>Обновить</Button>
         </Empty> : <div className="network-map__layout">
           <nav className="network-routes" aria-label="Маршруты">
-            <h2>Маршруты <span>{routes.length}</span></h2>
+            <h2>Маршруты <span>{groups.length}</span></h2>
             <div className="network-routes__list" ref={routeList}>
-              {routes.map((route) => (
-                <button key={route.id} type="button" aria-current={active === route ? "true" : undefined}
-                  title={`${route.detail} · ${stateLabel[routeState(route)]}`} onClick={() => select(route)}>
-                  <RouteLabel route={route} />{route === active && <RightOutlined aria-hidden />}
+              {groups.map((group) => (
+                <button key={group.routes[0].id} type="button" aria-current={current === group ? "true" : undefined}
+                  title={group.routes.map((route) => route.label + " · " + stateLabel[routeState(route)]).join("\n")}
+                  onClick={() => select(group.target)}>
+                  <RouteLabel route={group.target} label={group.label} />{current === group && <RightOutlined aria-hidden />}
                 </button>
               ))}
             </div>
           </nav>
           <div className="network-map__work">
             <header className="network-map__header">
-              <h2>{active.label}</h2>
-              <Select className="network-map__picker" aria-label="Маршрут" value={active.id}
-                onChange={(id) => select(routes.find((route) => route.id === id)!)}
-                options={routes.map((route) => ({ value: route.id, label: <RouteLabel route={route} /> }))} />
+              <h2>{current.label}</h2>
+              <Select className="network-map__picker" aria-label="Маршрут" value={current.routes[0].id}
+                onChange={(id) => select(groups.find((group) => group.routes[0].id === id)!.target)}
+                options={groups.map((group) => ({
+                  value: group.routes[0].id, label: <RouteLabel route={group.target} label={group.label} />,
+                }))} />
               <span className="network-map__address">{active.detail}</span>
               <span className="network-map__freshness" title={`Обновление каждые ${data.interval_seconds} с`}>
                 {data.observed_at && <span>Замер </span>}<MeasuredAt value={data.observed_at} now={now} />
@@ -152,8 +167,16 @@ export default function NetworkMap() {
               <Button type="text" aria-label="Обновить карту сети" icon={<ReloadOutlined />}
                 loading={loading} onClick={refresh} />
             </header>
+            {current.routes.length > 1 && <div className="network-subroutes" role="group" aria-label="Варианты маршрута">
+              {current.routes.map((route) => (
+                <button key={route.id} type="button" aria-pressed={route === active} onClick={() => select(route)}>
+                  <RouteLabel route={route} label={route.id === "tfg" || route.id === "gtnh" ? "По домену" : route.label} />
+                </button>
+              ))}
+            </div>}
             <NetworkDiagram routes={family} active={active} selected={selected} onSelect={select} />
-            <Inspector key={selected.link?.id} route={active} selected={selected} data={data} now={now} />
+            <Inspector key={selected.link?.id} route={overview ?? active} selected={selected} data={data} now={now}
+              showNetwork={!!overview} />
           </div>
         </div>}
       </AppPanel>}

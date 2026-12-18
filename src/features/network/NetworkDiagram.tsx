@@ -4,7 +4,7 @@ import {
 import { Button, Popover } from "antd";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { TopologyLink, TopologyNode } from "./types";
-import { isIcmp, metric, routeTree, stateLabel, type Branch, type Hop, type Route } from "./topology";
+import { arrowReading, isIcmp, metric, routeTree, stateLabel, type Branch, type Hop, type Route } from "./topology";
 
 type Props = {
   routes: Route[];
@@ -25,18 +25,32 @@ function Host({ node }: { node: TopologyNode }) {
 function Reading({ link }: { link: TopologyLink }) {
   const { state, rtt_ms, probe } = link;
   if (state === "stale") return <>Устарело</>;
-  if (state === "unknown") return <>{probe === "Без активной пробы" ? "Без пробы" : "Нет данных"}</>;
-  if (state === "down") return <>Нет ответа</>;
+  if (state === "unknown") {
+    if (probe.startsWith("Без ")) return <>Без проверки</>;
+    if (probe.startsWith("Требуется")) return <>Вручную</>;
+    if (probe.startsWith("Статус в")) return <>См. «Узлы»</>;
+    if (probe.startsWith("Проверяется вместе")) return <>См. порт</>;
+    return <>Нет данных</>;
+  }
+  if (state === "down") return <>{stateLabel.down}</>;
   if (rtt_ms !== null) return <>{metric(rtt_ms, " мс")}</>;
   if (state !== "ok") return <>{stateLabel[state]}</>;
   if (/^(SSH|TCP) · .*порт/.test(probe)) return <>Порт открыт</>;
   return <>Работает</>;
 }
 
+function responseLabel(link: TopologyLink) {
+  if (link.rtt_ms === null || (link.state !== "ok" && link.state !== "degraded")) return null;
+  if (link.probe.startsWith("Minecraft")) return link.probe.includes("с Utils") ? "Ответ входа" : "Ответ игры";
+  return link.probe.startsWith("HTTP") ? "Ответ HTTP" : "Время ответа";
+}
+
 type Control = { selected: boolean; onClick: () => void };
 
 function LinkReading({ link, selected, onClick }: Control & { link: TopologyLink }) {
   const unavailable = link.state === "stale" || link.state === "unknown";
+  const channel = link.probe.includes("WireGuard") ? "WireGuard"
+    : link.id === "outside-edge" ? "Публичный вход" : null;
   return (
     <button className="network-link-reading" type="button" aria-pressed={selected}
       data-state={link.state} onClick={onClick} title={link.probe}>
@@ -45,6 +59,7 @@ function LinkReading({ link, selected, onClick }: Control & { link: TopologyLink
         <span>Пинг<strong>{link.state === "down" ? "—" : metric(link.rtt_ms, " мс")}</strong></span>
         <span>Потери<strong>{metric(link.loss_pct, "%")}</strong></span>
       </>}
+      {channel && <span className="network-link-reading__channel">{channel}</span>}
     </button>
   );
 }
@@ -53,13 +68,13 @@ function Point({ node, link, selected, active, grouped, onClick }: Hop & Control
   active: boolean;
   grouped?: boolean;
 }) {
+  const metricLabel = link && !isIcmp(link) && responseLabel(link);
   const content = <>
     {!grouped && <Host node={node} />}
     <strong>{node.label}</strong>
     {link && !isIcmp(link) && <span className="network-point__reading" data-state={link.state}>
+      {metricLabel && <span className="network-point__metric-label">{metricLabel}</span>}
       <span className="network-signal" role="img" aria-label={stateLabel[link.state]} />
-      {grouped && link.rtt_ms !== null && (link.state === "ok" || link.state === "degraded")
-        && <span className="network-point__metric-label">Отклик</span>}
       <Reading link={link} />
     </span>}
   </>;
@@ -71,7 +86,7 @@ function Point({ node, link, selected, active, grouped, onClick }: Hop & Control
   return (
     <button
       type="button" className="network-point"
-      aria-pressed={selected} data-active={active}
+      aria-pressed={selected} data-active={active} data-state={link.state}
       title={`${node.label} · ${node.host} · ${link.probe} · ${stateLabel[link.state]}`}
       onClick={onClick}
     >{content}</button>
@@ -88,9 +103,9 @@ function connector(x1: number, y1: number, x2: number, y2: number) {
 
 function layout(routes: Route[], width: number) {
   const { branches, rows, columns } = routeTree(routes);
-  const gaps: number[] = Array(columns - 1).fill(28);
+  const gaps: number[] = Array(columns - 1).fill(26);
   for (const branch of branches) {
-    if (branch.link && isIcmp(branch.link)) gaps[branch.column - 1] = 146;
+    if (arrowReading(branch)) gaps[branch.column - 1] = branch.network && rows > 1 ? 170 : 140;
   }
   const gapWidth = gaps.reduce((total, gap) => total + gap, 0);
   const available = width - 32 - gapWidth;
@@ -100,8 +115,8 @@ function layout(routes: Route[], width: number) {
   const span = (columns - 1) * (boxWidth + extra) + gapWidth;
   const centers = [(width - span) / 2];
   gaps.forEach((gap, i) => centers.push(centers[i] + boxWidth + gap + extra));
-  const rowHeight = rows > 5 ? 66 : 100;
-  const height = Math.max(242, rows * rowHeight + 24);
+  const rowHeight = rows > 5 ? 80 : 108;
+  const height = Math.max(242, rows * rowHeight + 36);
   const x = (branch: Branch) => centers[branch.column];
   const y = (branch: Branch) => height / 2 + (branch.row - (rows - 1) / 2) * rowHeight;
   return { branches, rows, height, boxWidth, x, y };
@@ -112,7 +127,8 @@ function RouteGraph({ active, selected, onSelect, width, graph }: Props & {
   graph: ReturnType<typeof layout>;
 }) {
   const { branches, rows, height, boxWidth, x, y } = graph;
-  const choose = (branch: Branch) => onSelect(branch.routes.includes(active) ? active : branch.routes[0], branch.link);
+  const choose = (branch: Branch, link = branch.link) =>
+    onSelect(branch.routes.includes(active) ? active : branch.routes[0], link);
   const compact = (branch: Branch) => branches.some((other) =>
     other !== branch && branch.column === other.column && Math.abs(y(branch) - y(other)) < 90);
   const legend = (Object.keys(stateLabel) as TopologyLink["state"][]).filter((state) =>
@@ -140,12 +156,13 @@ function RouteGraph({ active, selected, onSelect, width, graph }: Props & {
       })}
       <svg width={width} height={height} aria-hidden="true">
         {edges.map(({ parent, child, active: onPath }) => {
+          const connection = onPath ? arrowReading(child) ?? child.link : child.link;
           const endX = x(child) - boxWidth / 2 - 3;
           const endY = y(child);
           const d = connector(x(parent) + boxWidth / 2, y(parent), endX, endY);
           return (
-            <g key={child.key} data-state={child.link?.state} data-active={onPath}
-              data-selected={onPath && child.link?.id === selected.link?.id} onClick={() => choose(child)}>
+            <g key={child.key} data-state={connection?.state} data-active={onPath}
+              data-selected={onPath && connection?.id === selected.link?.id} onClick={() => choose(child, connection)}>
               <path className="network-graph__line" d={d} />
               <path className="network-graph__arrow" d={`M${endX-6} ${endY-4}L${endX} ${endY}L${endX-6} ${endY+4}`} />
               <path className="network-graph__hit" d={d} />
@@ -153,12 +170,20 @@ function RouteGraph({ active, selected, onSelect, width, graph }: Props & {
           );
         })}
       </svg>
-      {edges.map(({ parent, child, active: onPath }) => child.link && isIcmp(child.link) &&
-        <div className="network-graph__metrics" key={child.key}
-          style={{ left: (x(parent) + x(child)) / 2, top: y(child) - 6, maxWidth: x(child) - x(parent) - boxWidth - 4 }}>
-          <LinkReading link={child.link} selected={onPath && child.link.id === selected.link?.id} onClick={() => choose(child)} />
-        </div>
-      )}
+      {edges.map(({ parent, child, active: onPath }) => {
+        const reading = arrowReading(child);
+        if (!reading || (child.network && !onPath)) return null;
+        const inset = y(parent) === y(child) ? 0 : 30;
+        // A shorter branch (TFG) can skip a whole column. Keep its label in
+        // the final gap instead of placing it under the previous row's card.
+        const space = x(child) - x(parent) - boxWidth - inset;
+        const span = child.column > parent.column + 1 ? Math.min(170, space) : space;
+        return <div className="network-graph__metrics" key={child.key}
+          style={{ left: x(child) - (boxWidth + span) / 2, top: y(child) - 6, maxWidth: span - 4 }}>
+          <LinkReading link={reading} selected={onPath && reading.id === selected.link?.id}
+            onClick={() => choose(child, reading)} />
+        </div>;
+      })}
       {branches.map((branch) => (
         <div className="network-graph__position" key={branch.key} data-compact={compact(branch)}
           style={{ left: x(branch), top: y(branch), width: boxWidth }}>
@@ -184,7 +209,7 @@ export default function NetworkDiagram(props: Props) {
     return () => observer.disconnect();
   }, []);
   const family = layout(routes, width);
-  const canExpand = routes.length > 1 && family.boxWidth >= 118;
+  const canExpand = routes.length > 1 && family.boxWidth >= 108;
   const graph = canExpand && expanded ? family : layout([active], width);
   const game = active.steps[0] === "outside" && active.hops[0].node.host === "Utils";
   const hosts = active.hops.slice(1).map(({ node }) => node.host).filter((host, i, all) => host !== all[i - 1]);
@@ -196,15 +221,16 @@ export default function NetworkDiagram(props: Props) {
         {canExpand && <Button size="small" type="text" icon={<BranchesOutlined />} aria-pressed={expanded}
           onClick={() => setExpanded(!expanded)}>{expanded ? "Один маршрут" : "Все ветки"}</Button>}
       </div>}
-      {graph.boxWidth < 118 ? (
+      {graph.boxWidth < 108 ? (
         <ol className="network-path">
-          {active.hops.map((hop) => (
-            <li key={hop.node.id} data-state={hop.link?.state}>
-              {hop.link && isIcmp(hop.link) && <LinkReading link={hop.link} selected={hop === selected}
-                onClick={() => onSelect(active, hop.link)} />}
+          {active.hops.map((hop) => {
+            const reading = arrowReading(hop);
+            return <li key={hop.node.id} data-state={(reading ?? hop.link)?.state}>
+              {reading && <LinkReading link={reading} selected={reading.id === selected.link?.id}
+                onClick={() => onSelect(active, reading)} />}
               <Point {...hop} active selected={hop === selected} onClick={() => onSelect(active, hop.link)} />
-            </li>
-          ))}
+            </li>;
+          })}
         </ol>
       ) : <RouteGraph {...props} width={width} graph={graph} />}
     </div>
