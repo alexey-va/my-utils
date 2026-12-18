@@ -4,7 +4,7 @@ import {
 import { Button, Popover } from "antd";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { TopologyLink, TopologyNode } from "./types";
-import { arrowReading, isIcmp, metric, routeTree, stateLabel, type Branch, type Hop, type Route } from "./topology";
+import { arrowReading, isIcmp, isSSH, metric, routeTree, stateLabel, type Branch, type Hop, type Route } from "./topology";
 
 type Props = {
   routes: Route[];
@@ -55,7 +55,9 @@ function LinkReading({ link, selected, onClick }: Control & { link: TopologyLink
     <button className="network-link-reading" type="button" aria-pressed={selected}
       data-state={link.state} onClick={onClick} title={link.probe}>
       <span className="network-signal" role="img" aria-label={stateLabel[link.state]} />
-      {unavailable ? stateLabel[link.state] : <>
+      {isSSH(link) ? (
+        <span>Пинг SSH<strong>{unavailable || link.state === "down" ? stateLabel[link.state] : metric(link.rtt_ms, " мс")}</strong></span>
+      ) : unavailable ? stateLabel[link.state] : <>
         <span>Пинг<strong>{link.state === "down" ? "—" : metric(link.rtt_ms, " мс")}</strong></span>
         <span>Потери<strong>{metric(link.loss_pct, "%")}</strong></span>
       </>}

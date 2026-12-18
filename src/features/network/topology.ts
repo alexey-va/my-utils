@@ -35,7 +35,11 @@ export function isIcmp(link: TopologyLink) {
 
 export type Hop = { node: TopologyNode; link?: TopologyLink; network?: TopologyLink };
 
-// An SSH service check and an ICMP sample over WireGuard describe different paths.
+// A TCP reading belongs to a specific SSH service. Never substitute the WireGuard overview.
+export function isSSH(link: TopologyLink) {
+  return link.probe === "TCP · SSH";
+}
+
 export function arrowReading(hop: Hop) {
   return hop.network ?? (hop.link && isIcmp(hop.link) ? hop.link : undefined);
 }
@@ -48,12 +52,8 @@ export function networkRoutes(data: NetworkTopology, now: number): Route[] {
   const observed = lastSeenTime(data.observed_at);
   const fresh = observed !== null && now - Math.min(observed, Date.parse(data.generated_at)) <= snapshotMaxAgeMs;
   const links = data.links.map((link) => ({ ...link, state: linkState(link, now, fresh) }));
-  const overview = data.routes.find((route) => route.id === "nodes");
-  const backbone = overview && overview.steps.every((id) => nodes.has(id))
-    ? links.find((link) => link.from === "host-velocity" && link.to === "host-gercena"
-      && overview.steps[overview.steps.indexOf(link.to) - 1] === link.from
-      && isIcmp(link) && link.probe.includes("WireGuard"))
-    : undefined;
+  const transports = new Map(links.filter((link) =>
+    link.to === "host-gercena" && isSSH(link) && !isIcmp(link)).map((link) => [link.from, link]));
   return data.routes.flatMap((route) => {
     if (route.steps.length < 2) return [];
     const hops: Hop[] = [];
@@ -62,8 +62,8 @@ export function networkRoutes(data: NetworkTopology, now: number): Route[] {
       if (!node) return [];
       const link = links.find((link) => link.from === route.steps[index - 1] && link.to === id);
       const source = hops.at(-1)?.node;
-      const network = link && !isIcmp(link) && source?.host === "Яндекс" && node.host === "Gercena"
-        ? backbone : undefined;
+      const network = link && !isIcmp(link) && source?.kind === "tunnel" && source.host === "Яндекс" && node.host === "Gercena"
+        ? transports.get(source.id) : undefined;
       hops.push({ node, link, network });
     }
     return [{ ...route, label: route.id === "plan" ? "Plan" : route.label, hops }];
@@ -71,7 +71,8 @@ export function networkRoutes(data: NetworkTopology, now: number): Route[] {
 }
 
 export function routeState(...routes: Route[]): keyof typeof stateLabel {
-  const states = routes.flatMap((route) => route.hops.slice(1).map((hop) => hop.link?.state ?? "unknown"));
+  const states = routes.flatMap((route) => route.hops.slice(1).flatMap((hop) =>
+    [hop.link?.state ?? "unknown", ...(hop.network ? [hop.network.state] : [])]));
   const problem = (["down", "degraded", "stale"] as const).find((state) => states.includes(state));
   if (problem) return problem;
   if (!states.includes("ok")) return "unknown";
@@ -109,11 +110,13 @@ export function routeGroups(routes: Route[]) {
 
 export function selectHop(route: Route, linkId: string | null, preferDestination = false) {
   const hops = route.hops.slice(1);
-  return hops.find((hop) => hop.link?.id === linkId)
+  const checks = hops.flatMap((hop) => hop.network ? [hop, { ...hop, link: hop.network }] : [hop]);
+  return checks.find((hop) => hop.link?.id === linkId)
+    ?? (linkId === "host-velocity-host-gercena" ? checks.find((hop) => hop.link && isSSH(hop.link)) : undefined)
     ?? (linkId === "plan-link-plan-login" ? hops.find((hop) => hop.link?.id === planHealthId) : undefined)
-    ?? hops.find((hop) => hop.link?.state === "down")
-    ?? hops.find((hop) => hop.link?.state === "degraded")
-    ?? hops.find((hop) => hop.link?.state === "stale")
+    ?? checks.find((hop) => hop.link?.state === "down")
+    ?? checks.find((hop) => hop.link?.state === "degraded")
+    ?? checks.find((hop) => hop.link?.state === "stale")
     ?? (preferDestination ? hops.at(-1) : undefined)
     ?? hops.find((hop) => hop.link && isIcmp(hop.link))
     ?? hops.find((hop) => hop.link?.rtt_ms != null)

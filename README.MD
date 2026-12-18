@@ -92,7 +92,10 @@ route and link IDs. The map refreshes `GET /api/admin/network/v1/topology` every
 30 seconds while visible. The 15-minute history uses the timestamps of actual
 checks. Only ICMP probes measure packet loss. Minecraft latency includes the
 server's protocol response. Service status alone carries no latency estimate.
-In game routes, the last arrow shows the overview's WireGuard ICMP sample.
+In game and database routes, the arrow to Gercena shows the smoothed TCP
+round trip of the corresponding SSH connection. Select it for TCP retransmissions.
+Keep WireGuard ICMP on its own overview and voice routes. Missing SSH samples
+must never be filled with unrelated network readings.
 The server card separately reports the Minecraft response over SSH. Explicit
 ports are available inside GTNH and TFG. **Мониторинг** groups the metric
 endpoints, Prometheus collection, Loki and Plan player statistics.

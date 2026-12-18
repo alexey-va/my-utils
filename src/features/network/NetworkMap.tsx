@@ -8,7 +8,7 @@ import ProbeHistory from "./ProbeHistory";
 import { useTopology } from "./useTopology";
 import { lastSeenLabel, lastSeenTime } from "./utils";
 import {
-  isIcmp, metric, networkRoutes, planHealthId, routeGroups, routeState, selectHop, snapshotMaxAgeMs, stateLabel,
+  isIcmp, isSSH, metric, networkRoutes, planHealthId, routeGroups, routeState, selectHop, snapshotMaxAgeMs, stateLabel,
   type Hop, type Route,
 } from "./topology";
 import type { NetworkTopology, TopologyLink } from "./types";
@@ -45,14 +45,14 @@ function Readings({ link, data }: { link: TopologyLink; data: NetworkTopology })
   const hasRtt = link.history?.some((point) => point.rtt_ms !== null);
   const hasLoss = link.history?.some((point) => point.loss_pct !== null);
   if (!icmp && !hasRtt && link.rtt_ms === null) return null;
-  const rttLabel = icmp ? "Пинг ICMP" : /^Minecraft\b/.test(link.probe) ? "Отклик Minecraft" : "Время ответа";
+  const rttLabel = icmp ? "Пинг ICMP" : isSSH(link) ? "Пинг SSH" : /^Minecraft\b/.test(link.probe) ? "Отклик Minecraft" : "Время ответа";
   return (
     <div className="network-readings">
       <div>
         <div className="network-readings__value">
           <span>{rttLabel}</span><strong>{metric(fresh && link.state !== "down" ? link.rtt_ms : null, " мс")}</strong>
         </div>
-        <ProbeHistory {...history} field="rtt_ms" label={`${icmp ? "Пинг" : "Отклик"} за ${window}`} />
+        <ProbeHistory {...history} field="rtt_ms" label={`${icmp || isSSH(link) ? "Пинг" : "Отклик"} за ${window}`} />
         {!hasRtt && <p>Пока нет замеров</p>}
       </div>
       {icmp && <div>
@@ -66,25 +66,21 @@ function Readings({ link, data }: { link: TopologyLink; data: NetworkTopology })
   );
 }
 
-function Inspector({ route, selected, data, now, showNetwork }: {
-  route: Route; selected: Hop; data: NetworkTopology; now: number; showNetwork: boolean;
+function Inspector({ route, selected, data, now }: {
+  route: Route; selected: Hop; data: NetworkTopology; now: number;
 }) {
   const { link, node } = selected;
-  const source = route.hops[route.hops.indexOf(selected) - 1].node;
+  const source = route.hops[route.hops.findIndex((hop) => hop.node === node) - 1].node;
   if (!link) return <p className="network-inspector">Нет сведений об участке {source.label} → {node.label}.</p>;
   return (
     <section className="network-inspector" aria-label="Выбранный участок">
       <div className="network-inspector__text">
-        <h3>{source.label}<ArrowRightOutlined aria-label="до" />{node.label}</h3>
+        <h3>{source.label}<ArrowRightOutlined aria-label="до" />{isSSH(link) ? node.host : node.label}</h3>
         <div className="network-inspector__meta" data-state={link.state}>
           <span><span className="network-signal" />{stateLabel[link.state]}</span>
           {link.observed_at && <MeasuredAt value={link.observed_at} now={now} />}
           {link.sent > 0 && <span>Ответов {link.received} из {link.sent}</span>}
         </div>
-        {showNetwork && <p className="network-inspector__probe">
-          Пинг и потери относятся к WireGuard. Игровые серверы и базы данных подключены по SSH.
-          Нажмите на карточку сервера, чтобы посмотреть результат его проверки.
-        </p>}
         {link.detail && <p className="network-inspector__probe">{link.detail}</p>}
         {isIcmp(link) && link.sent > 0 && link.state !== "unknown" && link.state !== "stale" && (
           <p className="network-inspector__loss">
@@ -111,11 +107,10 @@ export default function NetworkMap() {
   const active = routes.find((route) => route.id === params.get("route")) ?? routes[0];
   const groups = routeGroups(routes);
   const current = groups.find((group) => group.routes.includes(active));
-  const checked = active?.hops.filter((hop) => hop.link?.state === "ok").length;
+  const checks = active?.hops.slice(1).flatMap((hop) => hop.network ? [hop.link, hop.network] : [hop.link]) ?? [];
+  const checked = checks.filter((check) => check?.state === "ok").length;
   const linkId = params.get("link");
-  const overview = active?.hops.some((hop) => hop.network?.id === linkId)
-    ? routes.find((route) => route.id === "nodes") : undefined;
-  const selected = active && selectHop(overview ?? active, linkId, params.get("route") === active.id);
+  const selected = active && selectHop(active, linkId, params.get("route") === active.id);
   const fromHere = active?.steps[0] === "outside"
     ? routes.filter((route) => route.steps[0] === active.steps[0]) : [active];
   const family = fromHere.length > 8 ? fromHere.filter((route) => route.steps[1] === active.steps[1]) : fromHere;
@@ -172,7 +167,7 @@ export default function NetworkMap() {
                 }))} />
               <span className="network-map__address">
                 {active.detail}
-                {routeState(active) === "partial" && <> · Проверено {checked} из {active.hops.length - 1} участков</>}
+                {routeState(active) === "partial" && <> · Проверено {checked} из {checks.length} участков</>}
               </span>
               <span className="network-map__freshness" title={`Обновление каждые ${data.interval_seconds} с`}>
                 {data.observed_at && <span>Замер </span>}<MeasuredAt value={data.observed_at} now={now} />
@@ -188,8 +183,7 @@ export default function NetworkMap() {
               ))}
             </div>}
             <NetworkDiagram routes={family} active={active} selected={selected} onSelect={select} />
-            <Inspector key={selected.link?.id} route={overview ?? active} selected={selected} data={data} now={now}
-              showNetwork={!!overview} />
+            <Inspector key={selected.link?.id} route={active} selected={selected} data={data} now={now} />
           </div>
         </div>}
       </AppPanel>}

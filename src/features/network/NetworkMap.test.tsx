@@ -163,32 +163,51 @@ describe("RCNet network map", () => {
     }
   });
 
-  it.each([0, 1100])("keeps the SSH service and WireGuard history separate at width %i", async (size) => {
+  it.each([0, 1100])("reads the exact SSH socket, separately from WireGuard and Minecraft, at width %i", async (size) => {
     const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(size);
     try {
       const probe = {
         ...entry, from: "host-velocity", to: "host-gercena", id: "host-velocity-host-gercena",
         probe: "ICMP · WireGuard", rtt_ms: 29.8, loss_pct: 0, received: 9,
       };
-      load.mockResolvedValueOnce({
+      const tcp = { ...game, id: "tunnel-host-gercena", from: "tunnel", to: probe.to,
+        probe: "TCP · SSH", rtt_ms: 34.2, detail: "Повторных передач TCP за минуту — 2." };
+      const data = {
         ...snapshot,
         nodes: [...snapshot.nodes,
           { ...snapshot.nodes[1], id: probe.from, label: "Velocity" },
           { ...snapshot.nodes[2], id: probe.to, label: "Gercena" },
         ],
-        routes: [...snapshot.routes, { id: "nodes", label: "Между узлами", detail: "", steps: [probe.from, probe.to] }],
-        links: [...snapshot.links, probe],
-      });
+        routes: [{ ...snapshot.routes[0], steps: ["outside", "edge", "tunnel", "spawn"] },
+          { id: "nodes", label: "Между узлами", detail: "", steps: [probe.from, probe.to] }],
+        links: [entry, tunnel, { ...game, from: "tunnel" }, probe],
+      };
+      expect(networkRoutes(data, now)[0].hops.at(-1)?.network).toBeUndefined();
+      const links = [...data.links, tcp];
+      const routes = networkRoutes({ ...data, links }, now);
+      expect(routes[0].hops.at(-1)?.network?.id).toBe(tcp.id);
+      expect(routes[1].hops.at(-1)?.link?.id).toBe(probe.id);
+      const failed = networkRoutes({ ...data, links: [...data.links, { ...tcp, state: "down" }] }, now)[0];
+      expect(routeState(failed)).toBe("down");
+      expect(selectHop(failed, null, true).link?.id).toBe(tcp.id);
+      expect(selectHop(failed, "game").link?.id).toBe("game");
+      load.mockResolvedValueOnce({ ...data, links });
       open("&route=game-route&link=host-velocity-host-gercena");
       const graph = within(await screen.findByRole("group", { name: "Схема маршрута Игра" }));
-      const arrow = graph.getByRole("button", { name: /Пинг.*29,8 мс.*Потери.*0%.*WireGuard/ });
+      const arrow = graph.getByRole("button", { name: /Пинг SSH.*34,2 мс/ });
       expect(arrow).toHaveAttribute("aria-pressed", "true");
-      expect(screen.getByRole("region", { name: "Выбранный участок" })).toHaveTextContent("Пинг ICMP");
+      expect(arrow).not.toHaveTextContent("Потери");
+      expect(graph.queryByText("WireGuard")).not.toBeInTheDocument();
+      const inspector = screen.getByRole("region", { name: "Выбранный участок" });
+      expect(inspector).toHaveTextContent("Повторных передач TCP");
+      expect(inspector).not.toHaveTextContent("Пинг ICMP");
       fireEvent.click(graph.getByRole("button", { name: /Spawn.*Ответ игры.*75,1 мс/ }));
       expect(screen.getByLabelText("Адрес")).toHaveTextContent("route=game-route&link=game");
-      expect(screen.getByRole("region", { name: "Выбранный участок" })).not.toHaveTextContent("Потери");
+      expect(screen.getByRole("region", { name: "Выбранный участок" })).toHaveTextContent("Отклик Minecraft");
       fireEvent.click(arrow);
-      expect(screen.getByLabelText("Адрес")).toHaveTextContent("route=game-route&link=host-velocity-host-gercena");
+      expect(screen.getByLabelText("Адрес")).toHaveTextContent("route=game-route&link=tunnel-host-gercena");
+      fireEvent.click(screen.getByRole("button", { name: /Между узлами/ }));
+      expect(screen.getByRole("region", { name: "Выбранный участок" })).toHaveTextContent("Пинг ICMP");
       expect(screen.getByText("Ответов 9 из 9")).toBeVisible();
     } finally {
       width.mockRestore();
