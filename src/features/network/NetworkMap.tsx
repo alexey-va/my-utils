@@ -45,7 +45,7 @@ function Readings({ link, data }: { link: TopologyLink; data: NetworkTopology })
   const hasRtt = link.history?.some((point) => point.rtt_ms !== null);
   const hasLoss = link.history?.some((point) => point.loss_pct !== null);
   if (!icmp && !hasRtt && link.rtt_ms === null) return null;
-  const rttLabel = icmp ? "Пинг ICMP" : isSSH(link) ? "Пинг SSH"
+  const rttLabel = icmp ? "Пинг ICMP (RTT)" : isSSH(link) ? "Пинг SSH (RTT)"
     : link.probe.startsWith("Minecraft") ? "Весь запрос Minecraft" : "Весь запрос";
   return (
     <div className="network-readings">
@@ -53,7 +53,7 @@ function Readings({ link, data }: { link: TopologyLink; data: NetworkTopology })
         <div className="network-readings__value">
           <span>{rttLabel}</span><strong>{metric(fresh && link.state !== "down" ? link.rtt_ms : null, " мс")}</strong>
         </div>
-        <ProbeHistory {...history} field="rtt_ms" label={`${icmp || isSSH(link) ? "Пинг" : "Отклик"} за ${window}`} />
+        <ProbeHistory {...history} field="rtt_ms" label={`${icmp || isSSH(link) ? "RTT" : "Отклик"} за ${window}`} />
         {!hasRtt && <p>Пока нет замеров</p>}
       </div>
       {icmp && <div>
@@ -67,7 +67,7 @@ function Readings({ link, data }: { link: TopologyLink; data: NetworkTopology })
   );
 }
 
-// A protocol round trip can span several process boxes. Show it only in the
+// A single application check can span several round trips and process boxes. Show it only in the
 // inspector, with the original caller rather than the previous diagram node.
 function measurement(link: TopologyLink, source: Hop["node"], node: Hop["node"]) {
   if (isIcmp(link) || isSSH(link)) {
@@ -80,7 +80,7 @@ function measurement(link: TopologyLink, source: Hop["node"], node: Hop["node"])
   if (!link.probe.includes("с Utils")) {
     return {
       path: [source.host, node.label],
-      detail: "Время от подключения через SSH до последнего ответа Minecraft. Сюда входят путь по сети и обработка запроса игрой.",
+      detail: "Яндекс запрашивает статус через SSH, затем ждёт контрольный ответ Minecraft. Пинг от Utils сюда не входит.",
     };
   }
   const gtnh = link.id === "edge-auth" || link.id === "outside-old-gtnh";
@@ -88,7 +88,7 @@ function measurement(link: TopologyLink, source: Hop["node"], node: Hop["node"])
   const path = gtnh ? ["Utils", "Velocity", "GTNH"] : tfg ? ["Utils", "HAProxy", "TFG"] : ["Utils", "Velocity"];
   const via = gtnh ? "Velocity запрашивает статус у GTNH через SSH."
     : tfg ? "HAProxy передаёт запрос в TFG через SSH." : "На запрос статуса отвечает сам Velocity.";
-  return { path, detail: "От подключения с Utils до последнего ответа Minecraft. " + via + " Пинг на стрелках прибавлять не нужно." };
+  return { path, detail: "Utils запрашивает статус, затем ждёт контрольный ответ Minecraft. " + via + " Пинг со стрелок прибавлять не нужно." };
 }
 
 function Inspector({ route, selected, data, now }: {
@@ -98,6 +98,8 @@ function Inspector({ route, selected, data, now }: {
   const source = route.hops[route.hops.findIndex((hop) => hop.node === node) - 1].node;
   if (!link) return <p className="network-inspector">Нет сведений об участке {source.label} → {node.label}.</p>;
   const { path, detail } = measurement(link, source, node);
+  const minecraft = link.probe.startsWith("Minecraft");
+  const fresh = link.state === "ok" || link.state === "degraded";
   return (
     <section className="network-inspector" aria-label="Выбранный участок">
       <div className="network-inspector__text">
@@ -107,7 +109,8 @@ function Inspector({ route, selected, data, now }: {
           {link.observed_at && <MeasuredAt value={link.observed_at} now={now} />}
           {link.sent > 0 && <span>Ответов {link.received} из {link.sent}</span>}
         </div>
-        {detail && <p className="network-inspector__probe">{detail}</p>}
+        {minecraft && fresh && link.detail && <p className="network-inspector__probe">{link.detail}</p>}
+        {detail && <p className={minecraft ? undefined : "network-inspector__probe"}>{detail}</p>}
         {isIcmp(link) && link.sent > 0 && link.state !== "unknown" && link.state !== "stale" && (
           <p className="network-inspector__loss">
             Точка на 100% означает, что 3 из 3 ICMP-запросов остались без ответа.
@@ -118,7 +121,7 @@ function Inspector({ route, selected, data, now }: {
         <details>
           <summary>Как проверяем</summary>
           <p>{link.probe}</p>
-          {detail !== link.detail && <p>{link.detail}</p>}
+          {minecraft && link.state === "down" && <p>{link.detail}</p>}
           {[source, node].map((item) => <p key={item.id}><strong>{item.label} · {item.host}</strong> {item.detail}</p>)}
         </details>
       </div>

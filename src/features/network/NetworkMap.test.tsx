@@ -179,7 +179,7 @@ describe("RCNet network map", () => {
     expect(fetchNetworkCredentials).not.toHaveBeenCalled();
     expect(inspector.getByText("Ответов 8 из 9")).toBeVisible();
     expect(inspector.getByText("11,11%")).toBeVisible();
-    const chart = inspector.getByRole("slider", { name: "Пинг за 15 мин" });
+    const chart = inspector.getByRole("slider", { name: "RTT за 15 мин" });
     expect(chart.querySelectorAll("circle")).toHaveLength(2);
     expect(chart.querySelectorAll("g line")).toHaveLength(0);
     fireEvent.keyDown(chart, { key: "Home" });
@@ -192,7 +192,8 @@ describe("RCNet network map", () => {
   it("keeps ping and loss on the connection and lets it select the matching history", async () => {
     open("&route=game-route&link=game");
     const graph = within(await screen.findByRole("group", { name: "Схема маршрута Игра" }));
-    const arrow = graph.getByRole("button", { name: /Пинг.*5,2 мс.*Потери.*11,11%/ });
+    const arrow = graph.getByRole("button", { name: /Пинг \(RTT\).*5,2 мс.*Потери.*11,11%/ });
+    expect(graph.getByText(/RTT — время туда и обратно/)).toBeVisible();
     expect(arrow).toHaveAttribute("aria-pressed", "false");
     expect(graph.getByRole("button", { name: /HAProxy/ })).not.toHaveTextContent(/мс|%/);
     expect(graph.getByRole("button", { name: /Spawn/ })).not.toHaveTextContent(/мс/);
@@ -251,7 +252,7 @@ describe("RCNet network map", () => {
       load.mockResolvedValueOnce({ ...data, links });
       open("&route=game-route&link=host-velocity-host-gercena");
       const graph = within(await screen.findByRole("group", { name: "Схема маршрута Игра" }));
-      const arrow = graph.getByRole("button", { name: /Пинг SSH.*34,2 мс/ });
+      const arrow = graph.getByRole("button", { name: /Пинг SSH \(RTT\).*34,2 мс/ });
       expect(arrow).toHaveAttribute("aria-pressed", "true");
       expect(arrow).not.toHaveTextContent("Потери");
       expect(graph.queryByText("WireGuard")).not.toBeInTheDocument();
@@ -423,6 +424,26 @@ describe("RCNet network map", () => {
     expect(arrow).toHaveTextContent("Сбой");
   });
 
+  it("shows both phases of the same Spawn request, without adding the Utils ping", async () => {
+    const detail = "Подключение и статус — 52,86 мс. Пинг Minecraft (RTT) — 25,41 мс.";
+    load.mockResolvedValueOnce({ ...snapshot, links: [entry, { ...game, rtt_ms: 78.27, detail }, tunnel] });
+    open("&route=game-route&link=game");
+    const panel = await screen.findByRole("region", { name: "Выбранный участок" });
+    expect(within(panel).getByText(detail)).toBeVisible();
+    expect(panel).toHaveTextContent("Пинг от Utils сюда не входит");
+    expect(panel).toHaveTextContent("78,27 мс");
+    expect(panel).not.toHaveTextContent("5,2 мс");
+  });
+
+  it("hides old Minecraft phases when an open tab stops receiving fresh samples", async () => {
+    const old = { ...game, detail: "Подключение и статус — 52,86 мс.", observed_at: at(-180) };
+    load.mockResolvedValueOnce({ ...snapshot, links: [entry, old, tunnel] });
+    open("&route=game-route&link=game");
+    const panel = await screen.findByRole("region", { name: "Выбранный участок" });
+    expect(panel).toHaveTextContent("Данные устарели");
+    expect(panel).not.toHaveTextContent("52,86 мс");
+  });
+
   it("restores deep links and separates Minecraft replies and service status from packet loss", async () => {
     open("&route=game-route&link=game");
     const inspector = await screen.findByRole("region", { name: "Выбранный участок" });
@@ -432,7 +453,7 @@ describe("RCNet network map", () => {
     const diagram = screen.getByRole("group", { name: "Схема маршрута Игра" });
     fireEvent.click(within(diagram).getByRole("button", { name: /HAProxy/ }));
     expect(screen.getByLabelText("Адрес")).toHaveTextContent("?view=topology&route=game-route&link=uplink");
-    expect(screen.getByText("Пинг ICMP")).toBeVisible();
+    expect(screen.getByText("Пинг ICMP (RTT)")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: /Туннель/ }));
     expect(screen.getByLabelText("Адрес")).toHaveTextContent("?view=topology&route=service");
     const service = screen.getByRole("region", { name: "Выбранный участок" });

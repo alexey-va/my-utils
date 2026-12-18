@@ -45,11 +45,11 @@ function LinkReading({ link, selected, onClick }: Control & { link: TopologyLink
     : link.id === "outside-edge" ? "Публичный вход" : null;
   return (
     <button className="network-link-reading" type="button" aria-pressed={selected}
-      data-state={link.state} onClick={onClick} title={link.probe}>
+      data-state={link.state} onClick={onClick} title={`${link.probe} · RTT — время туда и обратно`}>
       {isSSH(link) ? (
-        <span>Пинг SSH<strong>{unavailable || link.state === "down" ? stateLabel[link.state] : metric(link.rtt_ms, " мс")}</strong></span>
+        <span>Пинг SSH (RTT)<strong>{unavailable || link.state === "down" ? stateLabel[link.state] : metric(link.rtt_ms, " мс")}</strong></span>
       ) : unavailable ? stateLabel[link.state] : <>
-        <span>Пинг<strong>{link.state === "down" ? "Сбой" : metric(link.rtt_ms, " мс")}</strong></span>
+        <span>Пинг (RTT)<strong>{link.state === "down" ? "Сбой" : metric(link.rtt_ms, " мс")}</strong></span>
         <span>Потери<strong>{metric(link.loss_pct, "%")}</strong></span>
       </>}
       {channel && <span className="network-link-reading__channel">{channel}</span>}
@@ -200,7 +200,7 @@ export default function NetworkDiagram(props: Props) {
     <div ref={container} className="network-diagram" role="group" aria-label={`Схема маршрута ${active.label}`}>
       {(game || canExpand) && <div className="network-diagram__tools">
         {game && <span>Игрок → {hosts.join(" → ")}
-          <span>На стрелках пинг участка. Utils только проверяет вход.</span></span>}
+          <span>RTT — время туда и обратно. Utils проверяет вход отдельно.</span></span>}
         {canExpand && <Button size="small" type="text" icon={<BranchesOutlined />} aria-pressed={expanded}
           onClick={() => setExpanded(!expanded)}>{expanded ? "Один маршрут" : "Все ветки"}</Button>}
       </div>}

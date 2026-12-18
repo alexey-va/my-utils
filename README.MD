@@ -96,7 +96,10 @@ In game and database routes, the arrow to Gercena shows the smoothed TCP
 round trip of the corresponding SSH connection. Select it for TCP retransmissions.
 Keep WireGuard ICMP on its own overview and voice routes. Missing SSH samples
 must never be filled with unrelated network readings.
-Arrows show only the measured round trip of that connection. Select a service
+Arrows label each independent ping as RTT (there and back). The Minecraft
+inspector displays connection through status and the subsequent ping/pong for
+the same successful check. The Spawn check starts on Yandex and excludes the
+separate ping from Utils. Suppress stale phase readings. Select a service
 to see the whole Minecraft or HTTP request below the graph, including its
 origin. Do not subtract independent timings or attribute a whole request to a
 single process. No process-only duration is currently collected. Explicit ports

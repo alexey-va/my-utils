@@ -330,7 +330,7 @@
 .network-inspector__meta > span:first-child { display: inline-flex; align-items: center; gap: 7px; color: var(--linear-ink-secondary); }
 .network-inspector__meta[data-state="down"] > span:first-child { color: var(--signal); font-weight: 600; }
 .network-inspector p, .network-inspector summary { color: var(--linear-ink-muted); font-size: 13px; line-height: 1.55; }
-.network-inspector .network-inspector__probe { color: var(--linear-ink-secondary); font-weight: 500; margin-bottom: 3px; }
+.network-inspector .network-inspector__probe { color: var(--linear-ink-secondary); font-weight: 500; margin-bottom: 3px; text-wrap: balance; }
 .network-inspector .network-inspector__probe + .network-inspector__loss { margin-top: 8px; }
 .network-inspector details { margin-top: 8px; }
 .network-inspector summary { cursor: pointer; color: var(--linear-link); width: fit-content; }
