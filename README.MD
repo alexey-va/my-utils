@@ -91,7 +91,13 @@ select a process or connecting line to inspect that step. The URL keeps the
 route and link IDs. Old End and ETD links open the overview.
 The map refreshes `GET /api/admin/network/v1/topology` every
 30 seconds while visible. The 15-minute history uses the timestamps of actual
-checks. Only ICMP probes measure packet loss. Minecraft latency includes the
+checks. Only ICMP probes measure packet loss.
+The voting route checks four public Nginx paths and four handlers via the
+production WireGuard forward. The inspector reports the slowest response of
+each group. The arrow shows the independent Utils-to-Velocity ICMP series.
+No vote submission or payout is part of these probes.
+
+Minecraft latency includes the
 server's protocol response. Service status alone carries no latency estimate.
 In game and database routes, the arrow to Gercena shows the smoothed TCP
 round trip of the corresponding SSH connection. Select it for TCP retransmissions.

@@ -16,6 +16,12 @@ const numberFormat = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }
 export const planHealthId = "plan-link-plan-health";
 export const snapshotMaxAgeMs = 90_000;
 
+const voteHandler = "vote-ingress-proxyarc";
+
+export function isVoteCheck(link: TopologyLink) {
+  return link.id === "nginx-vote-ingress" || link.id === voteHandler;
+}
+
 export function retiredRoute(id: string | null) {
   return id === "end" || id === "etd";
 }
@@ -66,7 +72,7 @@ export function networkRoutes(data: NetworkTopology, now: number): Route[] {
       if (ssh && isSSH(ssh) && !isIcmp(ssh)) return ssh;
     }
     const wireGuard = source.id === "bridge" && target.host === "Utils" ? byId.get("bridge-host-utils")
-      : link.id === "prom-export" ? byId.get("host-utils-host-velocity") : undefined;
+      : (link.id === "prom-export" || link.id === voteHandler) ? byId.get("host-utils-host-velocity") : undefined;
     if (wireGuard && isIcmp(wireGuard) && wireGuard.probe.includes("WireGuard")) return wireGuard;
     // The port probe validates the public IP against the main entrance before connecting.
     if (["outside-old-gtnh", "outside-old-tfg"].includes(link.id) && link.state === "ok") {
@@ -160,7 +166,11 @@ export function routeGroups(routes: Route[]) {
 export function selectHop(route: Route, linkId: string | null, preferDestination = false) {
   const hops = route.hops.slice(1);
   const checks = hops.flatMap((hop) => hop.network ? [hop, { ...hop, link: hop.network }] : [hop]);
-  const requested = checks.find((hop) => hop.link?.id === linkId);
+  // Old vote bookmarks selected either the unmeasured ingress or its WireGuard arrow.
+  const currentId = route.id === "votes" && linkId === "nginx-votes" ? "nginx-vote-ingress"
+    : route.id === "votes" && linkId === "votes-proxyarc" ? "host-utils-host-velocity" : undefined;
+  const requested = checks.find((hop) => hop.link?.id === linkId)
+    ?? (currentId ? checks.find((hop) => hop.link?.id === currentId) : undefined);
   return (requested?.coveredBy ? hops.find((hop) => hop.link === requested.coveredBy) : requested)
     ?? (linkId === "host-velocity-host-gercena" ? checks.find((hop) => hop.link && isSSH(hop.link)) : undefined)
     ?? (linkId === "plan-link-plan-login" ? hops.find((hop) => hop.link?.id === planHealthId) : undefined)

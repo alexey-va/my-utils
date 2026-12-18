@@ -8,7 +8,7 @@ import ProbeHistory from "./ProbeHistory";
 import { useTopology } from "./useTopology";
 import { lastSeenLabel, lastSeenTime } from "./utils";
 import {
-  isIcmp, isSSH, metric, networkRoutes, planHealthId, retiredRoute, routeChecks, routeGroups, routeState, routeStatus, selectHop, snapshotMaxAgeMs, stateLabel,
+  isIcmp, isSSH, isVoteCheck, metric, networkRoutes, planHealthId, retiredRoute, routeChecks, routeGroups, routeState, routeStatus, selectHop, snapshotMaxAgeMs, stateLabel,
   type Hop, type Route,
 } from "./topology";
 import type { NetworkTopology, TopologyLink } from "./types";
@@ -46,7 +46,7 @@ function Readings({ link, data }: { link: TopologyLink; data: NetworkTopology })
   const hasLoss = link.history?.some((point) => point.loss_pct !== null);
   if (!icmp && !hasRtt && link.rtt_ms === null) return null;
   const rttLabel = icmp ? "Пинг ICMP (RTT)" : isSSH(link) ? "Пинг SSH (RTT)"
-    : link.probe.startsWith("Minecraft") ? "Весь запрос Minecraft" : "Весь запрос";
+    : isVoteCheck(link) ? "Макс. отклик" : link.probe.startsWith("Minecraft") ? "Весь запрос Minecraft" : "Весь запрос";
   return (
     <div className="network-readings">
       <div>

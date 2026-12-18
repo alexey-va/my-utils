@@ -304,6 +304,42 @@ describe("RCNet network map", () => {
     expect(screen.getByRole("group", { name: "Схема маршрута Порт 26012" })).not.toHaveTextContent(/Нет данных|См. порт/);
   });
 
+  it.each(["ok", "down"] as const)("keeps vote handler status %s separate from the WireGuard arrow", async (state) => {
+    const data: NetworkTopology = {
+      ...snapshot,
+      nodes: [
+        { ...snapshot.nodes[0], id: "nginx", label: "Nginx" },
+        { ...snapshot.nodes[0], id: "vote-ingress", label: "Приём голосов" },
+        { ...snapshot.nodes[1], id: "proxyarc", label: "ProxyARC" },
+      ],
+      routes: [{ id: "votes", label: "Голосования", detail: "", steps: ["nginx", "vote-ingress", "proxyarc"] }],
+      links: [
+        { ...game, id: "nginx-vote-ingress", from: "nginx", to: "vote-ingress", probe: "HTTPS · Nginx", detail: "Приём на сайте" },
+        { ...game, id: "vote-ingress-proxyarc", from: "vote-ingress", to: "proxyarc", probe: "HTTP · ProxyARC", state,
+          detail: state === "down" ? "Нет ответа от HotMC" : "Ответили все четыре обработчика" },
+        { ...entry, id: "host-utils-host-velocity", from: "host-utils", to: "host-velocity", probe: "ICMP · WireGuard",
+          sent: 9, received: 9, loss_pct: 0 },
+      ],
+    };
+    const [route] = networkRoutes(data, now);
+    expect(selectHop(route, "nginx-votes")?.link?.id).toBe("nginx-vote-ingress");
+    expect(selectHop(route, "votes-proxyarc")?.link?.id).toBe("host-utils-host-velocity");
+    expect(routeChecks(route)).toHaveLength(3);
+    load.mockResolvedValueOnce(data);
+    open("&route=votes");
+    const graph = within(await screen.findByRole("group", { name: "Схема маршрута Голосования" }));
+    const status = state === "down" ? "Сбой" : "Работает";
+    expect(screen.getByRole("button", { name: "Сайт " + status })).toBeVisible();
+    expect(graph.getByText("ProxyARC").closest("button")).toHaveAttribute("data-state", state);
+    expect(screen.getByText(data.links[1].detail)).toBeVisible();
+    expect(screen.getByText("Макс. отклик")).toBeVisible();
+    const arrow = graph.getByRole("button", { name: /Пинг .*5,2 мс.*Потери.*0%.*WireGuard/ });
+    fireEvent.click(arrow);
+    expect(screen.getByText("Пинг ICMP (RTT)")).toBeVisible();
+    expect(screen.getByLabelText("Адрес")).toHaveTextContent("link=host-utils-host-velocity");
+    expect(screen.getByRole("button", { name: "Сайт " + status })).toBeVisible();
+  });
+
   it("shows each ping on its arrow and keeps the complete GTNH request out of the service boxes", async () => {
     const data = portSnapshot("gtnh");
     data.links[0] = { ...entry, id: "outside-edge", rtt_ms: 5.996 };
