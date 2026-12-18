@@ -96,13 +96,19 @@ In game and database routes, the arrow to Gercena shows the smoothed TCP
 round trip of the corresponding SSH connection. Select it for TCP retransmissions.
 Keep WireGuard ICMP on its own overview and voice routes. Missing SSH samples
 must never be filled with unrelated network readings.
-The server card separately reports the Minecraft response over SSH. Explicit
-ports are available inside GTNH and TFG. **Мониторинг** groups the metric
+Arrows show only the measured round trip of that connection. Select a service
+to see the whole Minecraft or HTTP request below the graph, including its
+origin. Do not subtract independent timings or attribute a whole request to a
+single process. No process-only duration is currently collected. Explicit ports
+are available inside GTNH and TFG. **Мониторинг** groups the metric
 endpoints, Prometheus collection, Loki and Plan player statistics.
 A point at 100% means all three ICMP probes in the burst went unanswered.
 The rolling percentage counts unanswered probes over the whole 15 minutes.
-Partial routes show how many links were checked. A failed check is red even in a
-collapsed group. Select that group to inspect the failed route.
+Routes and entry options show their status in words. The GTNH and TFG port
+checks cover the local handoff too. Count each probe once and open its
+measurement from either step. Keep unmonitored services distinct from missing
+samples. A failed check is red even in a collapsed group. Select that group
+to inspect the failed route.
 The map marks stale observations and preserves the last snapshot on temporary
 errors. **Узлы** returns to agent management, audit events and job results.
 

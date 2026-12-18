@@ -23,26 +23,18 @@ function Host({ node }: { node: TopologyNode }) {
 }
 
 function Reading({ link }: { link: TopologyLink }) {
-  const { state, rtt_ms, probe } = link;
+  const { state, probe } = link;
   if (state === "stale") return <>Устарело</>;
   if (state === "unknown") {
     if (probe.startsWith("Без ")) return <>Без проверки</>;
     if (probe.startsWith("Требуется")) return <>Вручную</>;
     if (probe.startsWith("Статус в")) return <>См. «Узлы»</>;
-    if (probe.startsWith("Проверяется вместе")) return <>См. порт</>;
     return <>Нет данных</>;
   }
-  if (state === "down") return <>{stateLabel.down}</>;
-  if (rtt_ms !== null) return <>{metric(rtt_ms, " мс")}</>;
   if (state !== "ok") return <>{stateLabel[state]}</>;
+  if (probe.startsWith("Minecraft")) return <>{probe.includes("с Utils") ? "Вход отвечает" : "Отвечает"}</>;
   if (/^(SSH|TCP) · .*порт/.test(probe)) return <>Порт открыт</>;
   return <>Работает</>;
-}
-
-function responseLabel(link: TopologyLink) {
-  if (link.rtt_ms === null || (link.state !== "ok" && link.state !== "degraded")) return null;
-  if (link.probe.startsWith("Minecraft")) return link.probe.includes("с Utils") ? "Ответ входа" : "Ответ игры";
-  return link.probe.startsWith("HTTP") ? "Ответ HTTP" : "Время ответа";
 }
 
 type Control = { selected: boolean; onClick: () => void };
@@ -54,11 +46,10 @@ function LinkReading({ link, selected, onClick }: Control & { link: TopologyLink
   return (
     <button className="network-link-reading" type="button" aria-pressed={selected}
       data-state={link.state} onClick={onClick} title={link.probe}>
-      <span className="network-signal" role="img" aria-label={stateLabel[link.state]} />
       {isSSH(link) ? (
         <span>Пинг SSH<strong>{unavailable || link.state === "down" ? stateLabel[link.state] : metric(link.rtt_ms, " мс")}</strong></span>
       ) : unavailable ? stateLabel[link.state] : <>
-        <span>Пинг<strong>{link.state === "down" ? "—" : metric(link.rtt_ms, " мс")}</strong></span>
+        <span>Пинг<strong>{link.state === "down" ? "Сбой" : metric(link.rtt_ms, " мс")}</strong></span>
         <span>Потери<strong>{metric(link.loss_pct, "%")}</strong></span>
       </>}
       {channel && <span className="network-link-reading__channel">{channel}</span>}
@@ -66,17 +57,14 @@ function LinkReading({ link, selected, onClick }: Control & { link: TopologyLink
   );
 }
 
-function Point({ node, link, selected, active, grouped, onClick }: Hop & Control & {
+function Point({ node, link, coveredBy, selected, active, grouped, onClick }: Hop & Control & {
   active: boolean;
   grouped?: boolean;
 }) {
-  const metricLabel = link && !isIcmp(link) && responseLabel(link);
   const content = <>
     {!grouped && <Host node={node} />}
     <strong>{node.label}</strong>
-    {link && !isIcmp(link) && <span className="network-point__reading" data-state={link.state}>
-      {metricLabel && <span className="network-point__metric-label">{metricLabel}</span>}
-      <span className="network-signal" role="img" aria-label={stateLabel[link.state]} />
+    {link && !coveredBy && !isIcmp(link) && !isSSH(link) && <span className="network-point__reading" data-state={link.state}>
       <Reading link={link} />
     </span>}
   </>;
@@ -88,8 +76,8 @@ function Point({ node, link, selected, active, grouped, onClick }: Hop & Control
   return (
     <button
       type="button" className="network-point"
-      aria-pressed={selected} data-active={active} data-state={link.state}
-      title={`${node.label} · ${node.host} · ${link.probe} · ${stateLabel[link.state]}`}
+      aria-pressed={selected} data-active={active} data-state={coveredBy || isIcmp(link) || isSSH(link) ? undefined : link.state}
+      title={coveredBy ? "Открыть проверку порта" : `${node.label} · ${node.host} · ${link.probe} · ${stateLabel[link.state]}`}
       onClick={onClick}
     >{content}</button>
   );
@@ -133,20 +121,12 @@ function RouteGraph({ active, selected, onSelect, width, graph }: Props & {
     onSelect(branch.routes.includes(active) ? active : branch.routes[0], link);
   const compact = (branch: Branch) => branches.some((other) =>
     other !== branch && branch.column === other.column && Math.abs(y(branch) - y(other)) < 90);
-  const legend = (Object.keys(stateLabel) as TopologyLink["state"][]).filter((state) =>
-    branches.some((branch) => branch.link?.state === state));
-  const legendFits = rows > 5 && branches.every((branch) => x(branch) - boxWidth / 2 > 500 || y(branch) > 102);
   // Paint shared stems from the active path last so an inactive fork never obscures them.
   const edges = branches.flatMap((parent) => parent.children.map((child) => ({ parent, child, active: child.routes.includes(active) })))
     .sort((a, b) => Number(a.active) - Number(b.active));
   const grouped = rows === 1 && active.id !== "nodes";
   return (
     <div className="network-graph" data-grouped={grouped} style={{ height }}>
-      {legendFits && legend.length > 1 && <div className="network-graph__legend">
-        {legend.map((state) => <span key={state} data-state={state}>
-          <span className="network-signal" />{stateLabel[state]}
-        </span>)}
-      </div>}
       {grouped && branches.map((first, i) => {
         if (branches[i - 1]?.node.host === first.node.host) return null;
         let end = i;
@@ -158,7 +138,7 @@ function RouteGraph({ active, selected, onSelect, width, graph }: Props & {
       })}
       <svg width={width} height={height} aria-hidden="true">
         {edges.map(({ parent, child, active: onPath }) => {
-          const connection = onPath ? arrowReading(child) ?? child.link : child.link;
+          const connection = child.coveredBy ?? (onPath ? arrowReading(child) ?? child.link : child.link);
           const endX = x(child) - boxWidth / 2 - 3;
           const endY = y(child);
           const d = connector(x(parent) + boxWidth / 2, y(parent), endX, endY);
@@ -189,8 +169,9 @@ function RouteGraph({ active, selected, onSelect, width, graph }: Props & {
       {branches.map((branch) => (
         <div className="network-graph__position" key={branch.key} data-compact={compact(branch)}
           style={{ left: x(branch), top: y(branch), width: boxWidth }}>
-          <Point node={branch.node} link={branch.link} active={branch.routes.includes(active)} grouped={grouped}
-            selected={branch.routes.includes(active) && !!branch.link && branch.link.id === selected.link?.id} onClick={() => choose(branch)} />
+          <Point node={branch.node} link={branch.link} coveredBy={branch.coveredBy} active={branch.routes.includes(active)} grouped={grouped}
+            selected={branch.routes.includes(active) && !!branch.link && branch.link.id === selected.link?.id}
+            onClick={() => choose(branch, branch.coveredBy ?? branch.link)} />
         </div>
       ))}
     </div>
@@ -219,7 +200,7 @@ export default function NetworkDiagram(props: Props) {
     <div ref={container} className="network-diagram" role="group" aria-label={`Схема маршрута ${active.label}`}>
       {(game || canExpand) && <div className="network-diagram__tools">
         {game && <span>Игрок → {hosts.join(" → ")}
-          <span>Utils только проверяет вход</span></span>}
+          <span>На стрелках пинг участка. Utils только проверяет вход.</span></span>}
         {canExpand && <Button size="small" type="text" icon={<BranchesOutlined />} aria-pressed={expanded}
           onClick={() => setExpanded(!expanded)}>{expanded ? "Один маршрут" : "Все ветки"}</Button>}
       </div>}
@@ -227,10 +208,10 @@ export default function NetworkDiagram(props: Props) {
         <ol className="network-path">
           {active.hops.map((hop) => {
             const reading = arrowReading(hop);
-            return <li key={hop.node.id} data-state={(reading ?? hop.link)?.state}>
+            return <li key={hop.node.id} data-state={(reading ?? hop.coveredBy ?? hop.link)?.state}>
               {reading && <LinkReading link={reading} selected={reading.id === selected.link?.id}
                 onClick={() => onSelect(active, reading)} />}
-              <Point {...hop} active selected={hop === selected} onClick={() => onSelect(active, hop.link)} />
+              <Point {...hop} active selected={hop === selected} onClick={() => onSelect(active, hop.coveredBy ?? hop.link)} />
             </li>;
           })}
         </ol>

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../api/errors";
 import { fetchNetworkCredentials, fetchNetworkDoctor, fetchNetworkTopology } from "./api";
 import NetworkPage from "./NetworkPage";
-import { linkState, metric, networkRoutes, routeState, routeTree, selectHop } from "./topology";
+import { linkState, metric, networkRoutes, routeChecks, routeGroups, routeState, routeStatus, routeTree, selectHop } from "./topology";
 import type { NetworkTopology, TopologyLink } from "./types";
 
 vi.mock("./api", () => ({
@@ -47,6 +47,30 @@ const snapshot: NetworkTopology = {
   ],
   links: [entry, game, tunnel],
 };
+
+function portSnapshot(id: "gtnh" | "tfg", state: TopologyLink["state"] = "ok"): NetworkTopology {
+  const name = "old-" + id;
+  const label = id === "gtnh" ? "Порт 26012" : "Порт 26013";
+  const target = id === "gtnh" ? "auth" : "tfg-link";
+  return {
+    ...snapshot,
+    nodes: [...snapshot.nodes,
+      { ...snapshot.nodes[1], id: name, label },
+      { ...snapshot.nodes[1], id: target, label: id === "gtnh" ? "Velocity GTNH" : "SSH к TFG" },
+    ],
+    routes: [
+      { id, label: id.toUpperCase(), detail: "", steps: ["outside", "edge", target, "spawn"] },
+      { id: name, label, detail: "", steps: ["outside", name, target, "spawn"] },
+    ],
+    links: [
+      entry, { ...game, id: "edge-" + target, to: target }, { ...game, from: target },
+      { ...game, id: "outside-" + name, from: "outside", to: name, state, detail: "Вход через порт",
+        observed_at: state === "unknown" ? null : at(0), probe: "Minecraft · status и pong с Utils" },
+      { ...tunnel, id: name + "-" + target, from: name, to: target, state: "unknown", observed_at: null,
+        probe: "Проверяется вместе с явным портом", history: [] },
+    ],
+  };
+}
 
 function Address() {
   const { search } = useLocation();
@@ -97,6 +121,39 @@ describe("Topology data", () => {
     expect(routeState(route, unknown)).toBe("degraded");
   });
 
+  it.each(["gtnh", "tfg"] as const)("counts the shared %s check once and keeps real failures visible", (id) => {
+    const data = portSnapshot(id);
+    const routes = networkRoutes(data, now);
+    expect(routeChecks(routes[1]).map((check) => check?.id)).toEqual(["outside-old-" + id, "game"]);
+    expect(routeStatus(routes)).toBe("Работает");
+    for (const [state, label] of [["down", "Сбой"], ["stale", "Данные устарели"], ["unknown", "Нет данных"]] as const) {
+      const bad = networkRoutes(portSnapshot(id, state), now);
+      expect(routeStatus(bad)).toBe(label);
+      expect(routeStatus([bad[0]])).toBe("Работает");
+      expect(routeGroups(bad)[0].target.id).toBe("old-" + id);
+    }
+    const withoutPort = data.links.filter((link) => link.id !== "outside-old-" + id);
+    expect(routeStatus(networkRoutes({ ...data, links: withoutPort }, now))).toBe("Нет данных");
+    const independent = data.links.map((link) => link.from === "old-" + id ? { ...link, probe: "systemd" } : link);
+    expect(routeStatus(networkRoutes({ ...data, links: independent }, now))).toBe("Нет данных");
+  });
+
+  it("uses the SSH service behind Plan and uses no HTTP duration or WireGuard fallback", () => {
+    const local = { ...tunnel, id: "plan-link", from: "outside", to: "plan-link" };
+    const plan = { ...game, id: "plan-link-plan-health", from: local.to, to: "edge", probe: "HTTPS · Plan" };
+    const tcp = { ...game, id: "plan-link-host-velocity", from: local.to, to: "host-velocity", probe: "TCP · SSH", rtt_ms: 9 };
+    const data = {
+      ...snapshot,
+      nodes: [...snapshot.nodes, { ...snapshot.nodes[3], id: local.to, host: "Utils" }],
+      routes: [{ ...snapshot.routes[0], id: "plan", steps: ["outside", local.to, "edge"] }],
+      links: [local, plan, { ...entry, id: "host-utils-host-velocity", probe: "ICMP · WireGuard" }],
+    };
+    expect(networkRoutes(data, now)[0].hops[2].network).toBeUndefined();
+    const [route] = networkRoutes({ ...data, links: [...data.links, tcp] }, now);
+    expect(route.hops[2].network?.rtt_ms).toBe(9);
+    expect(selectHop(route, plan.id).link?.rtt_ms).toBe(75.1);
+  });
+
   it("allows 240 seconds only for the rate-limited Plan health check", () => {
     const health = { ...game, id: "plan-link-plan-health" };
     expect(linkState(health, now + 240_000, true)).toBe("ok");
@@ -138,7 +195,7 @@ describe("RCNet network map", () => {
     const arrow = graph.getByRole("button", { name: /Пинг.*5,2 мс.*Потери.*11,11%/ });
     expect(arrow).toHaveAttribute("aria-pressed", "false");
     expect(graph.getByRole("button", { name: /HAProxy/ })).not.toHaveTextContent(/мс|%/);
-    expect(graph.getByRole("button", { name: /Spawn/ })).toHaveTextContent("75,1 мс");
+    expect(graph.getByRole("button", { name: /Spawn/ })).not.toHaveTextContent(/мс/);
     fireEvent.click(arrow);
     expect(arrow).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByLabelText("Адрес")).toHaveTextContent("link=uplink");
@@ -201,9 +258,9 @@ describe("RCNet network map", () => {
       const inspector = screen.getByRole("region", { name: "Выбранный участок" });
       expect(inspector).toHaveTextContent("Повторных передач TCP");
       expect(inspector).not.toHaveTextContent("Пинг ICMP");
-      fireEvent.click(graph.getByRole("button", { name: /Spawn.*Ответ игры.*75,1 мс/ }));
+      fireEvent.click(graph.getByRole("button", { name: /Spawn.*Отвечает/ }));
       expect(screen.getByLabelText("Адрес")).toHaveTextContent("route=game-route&link=game");
-      expect(screen.getByRole("region", { name: "Выбранный участок" })).toHaveTextContent("Отклик Minecraft");
+      expect(screen.getByRole("region", { name: "Выбранный участок" })).toHaveTextContent("Весь запрос Minecraft");
       fireEvent.click(arrow);
       expect(screen.getByLabelText("Адрес")).toHaveTextContent("route=game-route&link=tunnel-host-gercena");
       fireEvent.click(screen.getByRole("button", { name: /Между узлами/ }));
@@ -212,6 +269,43 @@ describe("RCNet network map", () => {
     } finally {
       width.mockRestore();
     }
+  });
+
+  it("shows explicit GTNH statuses without status icons and maps the old handoff link to its real probe", async () => {
+    load.mockResolvedValueOnce(portSnapshot("gtnh"));
+    open("&route=old-gtnh&link=old-gtnh-auth");
+    const nav = await screen.findByRole("navigation", { name: "Маршруты" });
+    const row = within(nav).getByRole("button", { name: "GTNH Работает" });
+    expect(within(row).getByText("Работает")).toBeVisible();
+    expect(row.querySelector(".network-signal")).toBeNull();
+    const options = screen.getByRole("group", { name: "Варианты маршрута" });
+    expect(within(options).getByRole("button", { name: "По домену Работает" })).toBeVisible();
+    expect(within(options).getByRole("button", { name: "Порт 26012 Работает" })).toHaveAttribute("aria-pressed", "true");
+    expect(options.querySelector(".network-signal")).toBeNull();
+    const inspector = screen.getByRole("region", { name: "Выбранный участок" });
+    expect(inspector).toHaveTextContent("Вход через порт");
+    expect(inspector).toHaveTextContent("Velocity запрашивает статус у GTNH");
+    expect(inspector).toHaveTextContent("Весь запрос Minecraft");
+    expect(screen.getByRole("group", { name: "Схема маршрута Порт 26012" })).not.toHaveTextContent(/Нет данных|См. порт/);
+  });
+
+  it("shows each ping on its arrow and keeps the complete GTNH request out of the service boxes", async () => {
+    const data = portSnapshot("gtnh");
+    data.links[0] = { ...entry, id: "outside-edge", rtt_ms: 5.996 };
+    data.links[1] = { ...data.links[1], probe: "Minecraft · GTNH с Utils через SRV", rtt_ms: 84.92 };
+    load.mockResolvedValueOnce(data);
+    open("&route=gtnh&link=edge-auth");
+    const graph = await screen.findByRole("group", { name: "Схема маршрута GTNH" });
+    expect(graph.querySelector(".network-link-reading")).toHaveTextContent("6 мс");
+    for (const point of graph.querySelectorAll(".network-point")) expect(point).not.toHaveTextContent(/мс/);
+    const inspector = screen.getByRole("region", { name: "Выбранный участок" });
+    expect(inspector).toHaveTextContent("84,92 мс");
+    expect(within(inspector).getByRole("heading")).toHaveTextContent(/Utils.*Velocity.*GTNH/);
+    fireEvent.click(screen.getByRole("button", { name: "Порт 26012 Работает" }));
+    expect(graph.querySelector(".network-link-reading")).toHaveTextContent("6 мс");
+    fireEvent.click(within(graph).getByRole("button", { name: /Пинг.*6 мс/ }));
+    expect(screen.getByLabelText("Адрес")).toHaveTextContent("route=old-gtnh&link=outside-edge");
+    expect(screen.getByRole("region", { name: "Выбранный участок" })).not.toHaveTextContent("84,92 мс");
   });
 
   it("opens a failed secondary check from Monitoring and still supports direct links and new routes", async () => {
@@ -228,7 +322,7 @@ describe("RCNet network map", () => {
     });
     open("&route=logs");
     const nav = within(await screen.findByRole("navigation", { name: "Маршруты" }));
-    const group = nav.getByRole("button", { name: /Сбой.*Мониторинг/ });
+    const group = nav.getByRole("button", { name: /Мониторинг.*Сбой/ });
     expect(group).toHaveAttribute("aria-current", "true");
     expect(nav.getAllByRole("button")).toHaveLength(2);
     const variants = within(screen.getByRole("group", { name: "Варианты маршрута" }));
@@ -258,22 +352,22 @@ describe("RCNet network map", () => {
     });
     open("&route=plan&link=ssh");
     const nav = within(await screen.findByRole("navigation", { name: "Маршруты" }));
-    const monitoring = nav.getByRole("button", { name: /Сбой.*Мониторинг/ });
+    const monitoring = nav.getByRole("button", { name: /Мониторинг.*Сбой/ });
     expect(monitoring).toHaveAttribute("aria-current", "true");
     expect(screen.getByLabelText("Адрес")).toHaveTextContent("route=plan&link=ssh");
     const variants = within(screen.getByRole("group", { name: "Варианты маршрута" }));
-    const plan = variants.getByRole("button", { name: /Сбой.*Plan/ });
+    const plan = variants.getByRole("button", { name: /Plan.*Сбой/ });
     expect(plan).toHaveAttribute("aria-pressed", "true");
-    expect(plan).toHaveTextContent(/^Plan$/);
+    expect(within(plan).getByText("Сбой")).toBeVisible();
     expect(screen.getByText("HTTP 403")).toBeVisible();
-    fireEvent.click(nav.getByRole("button", { name: /Проверено частично.*Сайт/ }));
-    expect(variants.getAllByRole("button").map((button) => button.textContent)).toEqual(["Портал", "Голосования"]);
-    expect(variants.getByRole("button", { name: /В норме.*Портал/ })).toHaveAttribute("aria-pressed", "true");
-    fireEvent.click(variants.getByRole("button", { name: /Проверено частично.*Голосования/ }));
-    expect(screen.getByText(/Проверено 1 из 2 участков/)).toBeVisible();
+    fireEvent.click(nav.getByRole("button", { name: /Сайт.*Проверено 1 из 2/ }));
+    expect(variants.getAllByRole("button")).toHaveLength(2);
+    expect(variants.getByRole("button", { name: /Портал.*Работает/ })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(variants.getByRole("button", { name: /Голосования.*Без проверки/ }));
+    expect(screen.getByText(/Рейтинги.*Проверено 1 из 2/)).toBeVisible();
     const diagram = screen.getByRole("group", { name: "Схема маршрута Голосования" });
     expect(diagram.querySelector(".network-link-reading")).toHaveAttribute("data-state", "ok");
-    expect(within(diagram).getByRole("button", { name: /Голоса.*Нет данных/ })).toHaveAttribute("data-state", "unknown");
+    expect(within(diagram).getByRole("button", { name: /Голоса.*Без проверки/ })).toHaveAttribute("data-state", "unknown");
     fireEvent.click(monitoring);
     expect(screen.getByLabelText("Адрес")).toHaveTextContent("route=plan");
   });
@@ -324,15 +418,15 @@ describe("RCNet network map", () => {
     ] });
     open();
     const graph = within(await screen.findByRole("group", { name: "Схема маршрута Игра" }));
-    const arrow = graph.getByRole("button", { name: /Сбой.*Пинг.*Потери.*100%/ });
+    const arrow = graph.getByRole("button", { name: /Пинг.*Сбой.*Потери.*100%/ });
     expect(arrow).not.toHaveTextContent("0 мс");
-    expect(arrow).toHaveTextContent("—");
+    expect(arrow).toHaveTextContent("Сбой");
   });
 
   it("restores deep links and separates Minecraft replies and service status from packet loss", async () => {
     open("&route=game-route&link=game");
     const inspector = await screen.findByRole("region", { name: "Выбранный участок" });
-    expect(inspector).toHaveTextContent("Отклик Minecraft");
+    expect(inspector).toHaveTextContent("Весь запрос Minecraft");
     expect(inspector).toHaveTextContent("75,1 мс");
     expect(inspector).not.toHaveTextContent(/Потери|Ответов/);
     const diagram = screen.getByRole("group", { name: "Схема маршрута Игра" });

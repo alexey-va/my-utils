@@ -1,4 +1,4 @@
-import { ArrowRightOutlined, ReloadOutlined, RightOutlined } from "@ant-design/icons";
+import { ArrowRightOutlined, ReloadOutlined } from "@ant-design/icons";
 import { Alert, Button, Empty, Select, Skeleton } from "antd";
 import { useLayoutEffect, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -8,7 +8,7 @@ import ProbeHistory from "./ProbeHistory";
 import { useTopology } from "./useTopology";
 import { lastSeenLabel, lastSeenTime } from "./utils";
 import {
-  isIcmp, isSSH, metric, networkRoutes, planHealthId, routeGroups, routeState, selectHop, snapshotMaxAgeMs, stateLabel,
+  isIcmp, isSSH, metric, networkRoutes, planHealthId, routeChecks, routeGroups, routeState, routeStatus, selectHop, snapshotMaxAgeMs, stateLabel,
   type Hop, type Route,
 } from "./topology";
 import type { NetworkTopology, TopologyLink } from "./types";
@@ -25,10 +25,10 @@ function MeasuredAt({ value, now }: { value: string | null; now: number }) {
   );
 }
 
-function RouteLabel({ state, label }: { state: keyof typeof stateLabel; label: string }) {
-  return <span className="network-route-label" data-state={state}>
-    <span className="network-signal" role="img" aria-label={stateLabel[state]} />
-    {label}
+function RouteLabel({ routes, label }: { routes: Route[]; label: string }) {
+  return <span className="network-route-label" data-state={routeState(...routes)}>
+    <span>{label}</span>{" "}
+    <span className="network-route-status">{routeStatus(routes)}</span>
   </span>;
 }
 
@@ -45,7 +45,8 @@ function Readings({ link, data }: { link: TopologyLink; data: NetworkTopology })
   const hasRtt = link.history?.some((point) => point.rtt_ms !== null);
   const hasLoss = link.history?.some((point) => point.loss_pct !== null);
   if (!icmp && !hasRtt && link.rtt_ms === null) return null;
-  const rttLabel = icmp ? "Пинг ICMP" : isSSH(link) ? "Пинг SSH" : /^Minecraft\b/.test(link.probe) ? "Отклик Minecraft" : "Время ответа";
+  const rttLabel = icmp ? "Пинг ICMP" : isSSH(link) ? "Пинг SSH"
+    : link.probe.startsWith("Minecraft") ? "Весь запрос Minecraft" : "Весь запрос";
   return (
     <div className="network-readings">
       <div>
@@ -66,22 +67,47 @@ function Readings({ link, data }: { link: TopologyLink; data: NetworkTopology })
   );
 }
 
+// A protocol round trip can span several process boxes. Show it only in the
+// inspector, with the original caller rather than the previous diagram node.
+function measurement(link: TopologyLink, source: Hop["node"], node: Hop["node"]) {
+  if (isIcmp(link) || isSSH(link)) {
+    const host = (item: Hop["node"]) => item.id.startsWith("host-") ? item.label : item.host;
+    return { path: [host(source), host(node)], detail: link.detail };
+  }
+  if (!link.probe.startsWith("Minecraft")) {
+    return { path: [link.id === "export-proxyarc" ? "Utils" : source.label, node.label], detail: link.detail };
+  }
+  if (!link.probe.includes("с Utils")) {
+    return {
+      path: [source.host, node.label],
+      detail: "Время от подключения через SSH до последнего ответа Minecraft. Сюда входят путь по сети и обработка запроса игрой.",
+    };
+  }
+  const gtnh = link.id === "edge-auth" || link.id === "outside-old-gtnh";
+  const tfg = link.id === "edge-tfg-link" || link.id === "outside-old-tfg";
+  const path = gtnh ? ["Utils", "Velocity", "GTNH"] : tfg ? ["Utils", "HAProxy", "TFG"] : ["Utils", "Velocity"];
+  const via = gtnh ? "Velocity запрашивает статус у GTNH через SSH."
+    : tfg ? "HAProxy передаёт запрос в TFG через SSH." : "На запрос статуса отвечает сам Velocity.";
+  return { path, detail: "От подключения с Utils до последнего ответа Minecraft. " + via + " Пинг на стрелках прибавлять не нужно." };
+}
+
 function Inspector({ route, selected, data, now }: {
   route: Route; selected: Hop; data: NetworkTopology; now: number;
 }) {
   const { link, node } = selected;
   const source = route.hops[route.hops.findIndex((hop) => hop.node === node) - 1].node;
   if (!link) return <p className="network-inspector">Нет сведений об участке {source.label} → {node.label}.</p>;
+  const { path, detail } = measurement(link, source, node);
   return (
     <section className="network-inspector" aria-label="Выбранный участок">
       <div className="network-inspector__text">
-        <h3>{source.label}<ArrowRightOutlined aria-label="до" />{isSSH(link) ? node.host : node.label}</h3>
+        <h3>{path.map((part, index) => <span key={index}>{index > 0 && <ArrowRightOutlined aria-label="до" />}{part}</span>)}</h3>
         <div className="network-inspector__meta" data-state={link.state}>
-          <span><span className="network-signal" />{stateLabel[link.state]}</span>
+          <span>{link.state === "unknown" && link.probe.startsWith("Без ") ? "Без проверки" : stateLabel[link.state]}</span>
           {link.observed_at && <MeasuredAt value={link.observed_at} now={now} />}
           {link.sent > 0 && <span>Ответов {link.received} из {link.sent}</span>}
         </div>
-        {link.detail && <p className="network-inspector__probe">{link.detail}</p>}
+        {detail && <p className="network-inspector__probe">{detail}</p>}
         {isIcmp(link) && link.sent > 0 && link.state !== "unknown" && link.state !== "stale" && (
           <p className="network-inspector__loss">
             Точка на 100% означает, что 3 из 3 ICMP-запросов остались без ответа.
@@ -92,6 +118,7 @@ function Inspector({ route, selected, data, now }: {
         <details>
           <summary>Как проверяем</summary>
           <p>{link.probe}</p>
+          {detail !== link.detail && <p>{link.detail}</p>}
           {[source, node].map((item) => <p key={item.id}><strong>{item.label} · {item.host}</strong> {item.detail}</p>)}
         </details>
       </div>
@@ -107,7 +134,7 @@ export default function NetworkMap() {
   const active = routes.find((route) => route.id === params.get("route")) ?? routes[0];
   const groups = routeGroups(routes);
   const current = groups.find((group) => group.routes.includes(active));
-  const checks = active?.hops.slice(1).flatMap((hop) => hop.network ? [hop.link, hop.network] : [hop.link]) ?? [];
+  const checks = active ? routeChecks(active) : [];
   const checked = checks.filter((check) => check?.state === "ok").length;
   const linkId = params.get("link");
   const selected = active && selectHop(active, linkId, params.get("route") === active.id);
@@ -150,9 +177,9 @@ export default function NetworkMap() {
             <div className="network-routes__list" ref={routeList}>
               {groups.map((group) => (
                 <button key={group.routes[0].id} type="button" aria-current={current === group ? "true" : undefined}
-                  title={group.routes.map((route) => route.label + " · " + stateLabel[routeState(route)]).join("\n")}
+                  title={group.routes.map((route) => route.label + " · " + routeStatus([route])).join("\n")}
                   onClick={() => select(group.target)}>
-                  <RouteLabel state={group.state} label={group.label} />{current === group && <RightOutlined aria-hidden />}
+                  <RouteLabel routes={group.routes} label={group.label} />
                 </button>
               ))}
             </div>
@@ -163,11 +190,11 @@ export default function NetworkMap() {
               <Select className="network-map__picker" aria-label="Маршрут" value={current.routes[0].id}
                 onChange={(id) => select(groups.find((group) => group.routes[0].id === id)!.target)}
                 options={groups.map((group) => ({
-                  value: group.routes[0].id, label: <RouteLabel state={group.state} label={group.label} />,
+                  value: group.routes[0].id, label: <RouteLabel routes={group.routes} label={group.label} />,
                 }))} />
               <span className="network-map__address">
                 {active.detail}
-                {routeState(active) === "partial" && <> · Проверено {checked} из {checks.length} участков</>}
+                {routeState(active) === "partial" && <> · Проверено {checked} из {checks.length}</>}
               </span>
               <span className="network-map__freshness" title={`Обновление каждые ${data.interval_seconds} с`}>
                 {data.observed_at && <span>Замер </span>}<MeasuredAt value={data.observed_at} now={now} />
@@ -178,7 +205,7 @@ export default function NetworkMap() {
             {current.routes.length > 1 && <div className="network-subroutes" role="group" aria-label="Варианты маршрута">
               {current.routes.map((route) => (
                 <button key={route.id} type="button" aria-pressed={route === active} onClick={() => select(route)}>
-                  <RouteLabel state={routeState(route)} label={route.id === "tfg" || route.id === "gtnh" ? "По домену" : route.label} />
+                  <RouteLabel routes={[route]} label={route.id === "tfg" || route.id === "gtnh" ? "По домену" : route.label} />
                 </button>
               ))}
             </div>}
